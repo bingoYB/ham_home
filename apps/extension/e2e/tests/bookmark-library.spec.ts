@@ -129,6 +129,38 @@ test.describe("LIB 书签库核心流程", () => {
     await attachStepScreenshot(page, testInfo, "LIB-002-分类筛选");
   });
 
+  test("LIB-003B 编辑书签时分类下拉框可上下滚动并保存", async ({
+    context, extensionId, extensionWorker,
+  }) => {
+    const categories = Array.from({ length: 30 }, (_, order) =>
+      createCategoryFixture({ id: `cat-${order}`, name: `Folder ${order}`, order }),
+    );
+    const bookmark = createBookmarkFixture({ categoryId: categories[0].id });
+    await seedCategories(extensionWorker, categories);
+    await seedBookmarks(extensionWorker, [bookmark]);
+
+    const page = await openAppPage(context, extensionId);
+    const card = page.locator(".bg-card").filter({ hasText: bookmark.title });
+    await card.locator('button[aria-haspopup="menu"]').click();
+    await page.getByRole("menuitem", { name: /编辑|Edit/i }).click();
+    await page.getByRole("dialog").getByRole("combobox").click();
+
+    const scroller = page.getByRole("listbox").locator("..");
+    const scrollTop = () => scroller.evaluate((el) => el.scrollTop);
+    await scroller.hover();
+    await page.mouse.wheel(0, 400);
+    await expect.poll(scrollTop).toBeGreaterThan(0);
+    await page.mouse.wheel(0, -1000);
+    await expect.poll(scrollTop).toBe(0);
+    await page.mouse.wheel(0, 2000);
+    const target = page.getByRole("option", { name: "Folder 29", exact: true });
+    await expect(target).toBeInViewport();
+    await target.click();
+    await page.getByRole("button", { name: /更新书签|Update Bookmark/i }).click();
+    await expect.poll(async () => (await getBookmarks(extensionWorker))[0]?.categoryId)
+      .toBe(categories[29].id);
+  });
+
   test("LIB-003 编辑单个书签", async ({
     context,
     extensionId,

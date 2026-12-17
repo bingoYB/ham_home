@@ -762,6 +762,9 @@ export function TreeSelect<T extends BaseTreeNode>({
         <div
           className="scrollbar-slim overscroll-contain overflow-y-auto"
           style={{ maxHeight }}
+          // Portal 位于 Dialog 外，避免文档级滚动锁取消列表的原生滚动。
+          onWheel={(event) => event.stopPropagation()}
+          onTouchMove={(event) => event.stopPropagation()}
         >
           {/* 搜索框 */}
           <div className="sticky top-0 z-10 mb-1.5 flex items-center rounded-lg bg-muted/60 px-2.5 ring-1 ring-border/60 ring-inset backdrop-blur-sm transition-colors focus-within:bg-background/80 focus-within:ring-primary/35">
