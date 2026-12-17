@@ -23,21 +23,23 @@ function toMetadata(
 }
 
 class BookmarkScreenshotStorage {
-  private db: IDBDatabase | null = null;
+  // 画廊一屏会同时请求多张缩略图，连首次打开数据库的过程也要复用。
+  private connection: Promise<IDBDatabase> | null = null;
 
-  private async getDB(): Promise<IDBDatabase> {
-    if (this.db) return this.db;
+  private getDB(): Promise<IDBDatabase> {
+    if (this.connection) return this.connection;
 
-    return new Promise((resolve, reject) => {
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
-        this.db = request.result;
-        this.db.onversionchange = () => {
-          this.db?.close();
-          this.db = null;
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          this.connection = null;
         };
-        resolve(request.result);
+        db.onclose = () => { this.connection = null; };
+        resolve(db);
       };
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -49,6 +51,11 @@ class BookmarkScreenshotStorage {
         }
       };
     });
+    this.connection = opening.catch((error) => {
+      this.connection = null;
+      throw error;
+    });
+    return this.connection;
   }
 
   async save(input: {

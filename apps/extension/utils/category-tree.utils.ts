@@ -24,7 +24,13 @@ export function getCategoryAncestorIds(
   categories: LocalCategory[],
   categoryId: string,
 ): string[] {
-  const parentOf = buildParentMap(categories);
+  return collectAncestors(buildParentMap(categories), categoryId);
+}
+
+function collectAncestors(
+  parentOf: ReadonlyMap<string, string | null>,
+  categoryId: string,
+): string[] {
   const ancestors: string[] = [];
   const seen = new Set<string>([categoryId]);
 
@@ -85,12 +91,13 @@ export function countBookmarksByCategory(
     direct.set(bookmark.categoryId, (direct.get(bookmark.categoryId) ?? 0) + 1);
   }
 
+  const parentOf = buildParentMap(categories);
   const byCategory = new Map<string, number>();
   for (const category of categories) {
     const own = direct.get(category.id) ?? 0;
     if (own === 0) continue;
     byCategory.set(category.id, (byCategory.get(category.id) ?? 0) + own);
-    for (const ancestorId of getCategoryAncestorIds(categories, category.id)) {
+    for (const ancestorId of collectAncestors(parentOf, category.id)) {
       byCategory.set(ancestorId, (byCategory.get(ancestorId) ?? 0) + own);
     }
   }

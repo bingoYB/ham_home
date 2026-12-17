@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useMemo, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, Image as ImageIcon, Loader2 } from "lucide-react";
 import { Button, Checkbox } from "@hamhome/ui";
 import { useBookmarkScreenshotUrl } from "@/hooks/useBookmarkScreenshot";
+import { useVirtualBookmarkGallery } from "@/hooks/useVirtualBookmarkGallery";
 import type { LocalBookmark } from "@/types";
 
 interface VisualBookmarkGalleryProps {
   bookmarks: LocalBookmark[];
-  screenshotIds: Set<string>;
+  screenshotIndex: Readonly<Record<string, unknown>>;
+  viewportRef: RefObject<HTMLDivElement | null>;
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
   /** 画廊里的每张卡片都有界面截图，点击卡片直接看大图 */
@@ -25,14 +27,14 @@ function getHostname(url: string): string {
 
 export function VisualBookmarkGallery({
   bookmarks,
-  screenshotIds,
-  selectedIds,
-  onToggleSelect,
-  onViewScreenshot,
-  onOpenBookmark,
+  screenshotIndex,
+  ...props
 }: VisualBookmarkGalleryProps) {
   const { t } = useTranslation("bookmark");
-  const visualBookmarks = bookmarks.filter((bookmark) => screenshotIds.has(bookmark.id));
+  const visualBookmarks = useMemo(
+    () => bookmarks.filter((bookmark) => Object.hasOwn(screenshotIndex, bookmark.id)),
+    [bookmarks, screenshotIndex],
+  );
 
   if (visualBookmarks.length === 0) {
     return (
@@ -48,73 +50,63 @@ export function VisualBookmarkGallery({
     );
   }
 
+  return <GalleryGrid {...props} bookmarks={visualBookmarks} />;
+}
+
+function GalleryGrid({
+  bookmarks,
+  viewportRef,
+  selectedIds,
+  ...actions
+}: Omit<VisualBookmarkGalleryProps, "screenshotIndex">) {
+  const { gridRef, height, top, visible } = useVirtualBookmarkGallery(bookmarks, viewportRef);
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-      {visualBookmarks.map((bookmark) => (
-        <VisualCard
-          key={bookmark.id}
-          bookmark={bookmark}
-          selected={selectedIds.has(bookmark.id)}
-          onToggleSelect={() => onToggleSelect(bookmark.id)}
-          onViewScreenshot={() => onViewScreenshot(bookmark)}
-          onOpenBookmark={() => onOpenBookmark(bookmark.url)}
-        />
-      ))}
+    <div className="relative w-full shrink-0" style={{ height }}>
+      <div
+        ref={gridRef}
+        className="absolute inset-x-0 grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-4"
+        style={{ top }}
+      >
+        {visible.map((bookmark) => (
+          <VisualCard
+            key={bookmark.id}
+            bookmark={bookmark}
+            selected={selectedIds.has(bookmark.id)}
+            {...actions}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-interface VisualCardProps {
+interface VisualCardProps extends Pick<
+  VisualBookmarkGalleryProps, "onToggleSelect" | "onViewScreenshot" | "onOpenBookmark"
+> {
   bookmark: LocalBookmark;
   selected: boolean;
-  onToggleSelect: () => void;
-  onViewScreenshot: () => void;
-  onOpenBookmark: () => void;
 }
 
-function VisualCard({
+const VisualCard = memo(function VisualCard({
   bookmark,
   selected,
   onToggleSelect,
   onViewScreenshot,
   onOpenBookmark,
 }: VisualCardProps) {
-  const ref = useRef<HTMLElement | null>(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "240px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  const { url, loading } = useBookmarkScreenshotUrl(
-    bookmark.id,
-    "thumbnail",
-    visible,
-  );
+  const { url, loading } = useBookmarkScreenshotUrl(bookmark.id, "thumbnail");
+  const viewScreenshot = () => onViewScreenshot(bookmark);
 
   return (
     <article
-      ref={ref}
-      className={`group relative overflow-hidden rounded-2xl border bg-card transition-[box-shadow,translate] duration-200 ease-out-strong hover:shadow-lg motion-safe:hover:-translate-y-0.5 [content-visibility:auto] [contain-intrinsic-size:300px] ${
+      className={`group relative overflow-hidden rounded-2xl border bg-card transition-[box-shadow,translate] duration-200 ease-out-strong hover:shadow-lg motion-safe:hover:-translate-y-0.5 ${
         selected ? "border-primary ring-2 ring-primary/20" : "border-border"
       }`}
     >
       <button
         type="button"
         className="block aspect-[16/10] w-full overflow-hidden bg-muted text-left"
-        onClick={onViewScreenshot}
+        onClick={viewScreenshot}
       >
         {url ? (
           <img
@@ -136,7 +128,7 @@ function VisualCard({
       <div className="absolute left-3 top-3 rounded-md bg-background/85 p-1 shadow-sm backdrop-blur-sm">
         <Checkbox
           checked={selected}
-          onCheckedChange={onToggleSelect}
+          onCheckedChange={() => onToggleSelect(bookmark.id)}
           aria-label={bookmark.title}
         />
       </div>
@@ -144,11 +136,11 @@ function VisualCard({
         variant="secondary"
         size="icon"
         className="absolute right-3 top-3 h-8 w-8 bg-background/85 opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100"
-        onClick={onOpenBookmark}
+        onClick={() => onOpenBookmark(bookmark.url)}
       >
         <ExternalLink className="h-4 w-4" />
       </Button>
-      <button type="button" className="w-full p-4 text-left" onClick={onViewScreenshot}>
+      <button type="button" className="w-full p-4 text-left" onClick={viewScreenshot}>
         <h3 className="truncate text-sm font-semibold">{bookmark.title}</h3>
         <p className="mt-1 truncate text-xs text-muted-foreground">
           {getHostname(bookmark.url)}
@@ -156,4 +148,4 @@ function VisualCard({
       </button>
     </article>
   );
-}
+});

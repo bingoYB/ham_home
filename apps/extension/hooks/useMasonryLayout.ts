@@ -46,7 +46,11 @@ export function useMasonryLayout(options: UseMasonryLayoutOptions = {}): {
     });
 
     if (result) {
-      setConfig({ cols: result.cols, columnSize: result.columnSize });
+      setConfig((previous) =>
+        previous.cols === result.cols && previous.columnSize === result.columnSize
+          ? previous
+          : { cols: result.cols, columnSize: result.columnSize },
+      );
     }
   }, [benchWidth, itemGap, maxCol, minCol, containerPadding]);
 

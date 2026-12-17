@@ -137,6 +137,8 @@ export interface ScrollPosition {
   scrollTop: number;
   /** 是否正在滚动 */
   isScrolling: boolean;
+  /** 主动调整滚动位置后立即同步窗口，避免等到下一帧才渲染 */
+  syncScrollTop: () => void;
 }
 
 /**
@@ -149,13 +151,13 @@ export function useScrollPosition(
   const [scrollTop, setScrollTop] = React.useState(0);
   const [isScrolling, setIsScrolling] = React.useState(false);
 
+  const syncScrollTop = React.useCallback(() => {
+    const top = scrollElement ? scrollElement.scrollTop : window.scrollY;
+    setScrollTop(Math.max(0, top - offset));
+  }, [scrollElement, offset]);
+
   React.useEffect(() => {
     const target: HTMLElement | Window = scrollElement ?? window;
-    const read = () =>
-      Math.max(
-        0,
-        (scrollElement ? scrollElement.scrollTop : window.scrollY) - offset
-      );
 
     let frame: number | null = null;
     let idleTimer: number | null = null;
@@ -165,7 +167,7 @@ export function useScrollPosition(
 
       frame = requestAnimationFrame(() => {
         frame = null;
-        setScrollTop(read());
+        syncScrollTop();
         setIsScrolling(true);
 
         if (idleTimer !== null) clearTimeout(idleTimer);
@@ -176,7 +178,7 @@ export function useScrollPosition(
       });
     };
 
-    setScrollTop(read());
+    syncScrollTop();
     target.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
@@ -184,7 +186,7 @@ export function useScrollPosition(
       if (frame !== null) cancelAnimationFrame(frame);
       if (idleTimer !== null) clearTimeout(idleTimer);
     };
-  }, [scrollElement, offset]);
+  }, [scrollElement, syncScrollTop]);
 
-  return { scrollTop, isScrolling };
+  return { scrollTop, isScrolling, syncScrollTop };
 }

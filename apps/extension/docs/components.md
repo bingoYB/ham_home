@@ -250,6 +250,9 @@ Popup 快捷面板，扩展图标点击后的默认视图。保存书签的 AI �
 
 **行为说明：**
 
+- 三种视图共享一个 ScrollArea，只有当前视图监听滚动。筛选和全选使用完整的匹配数据，渲染窗口不会改变操作范围。
+- 卡片视图远距离跳转时，跳过的卡片先按估算高度占位，进入窗口后再实测。列表和画廊分别按单行和多列虚拟行渲染。
+- 在 `apps/extension` 重新构建 Chrome MV3 后，用 `node scripts/benchmark-bookmark-scroll.mjs 10000 0` 测普通书签，或用 `node scripts/benchmark-bookmark-scroll.mjs 3000 3000` 加测截图。第三个参数可指定另一份构建目录。脚本使用临时 Chromium 配置和模拟数据，统计连续滚动 90 帧及卡片跳到底部的开销。
 - 批量删除仅作用于确认时选中的书签，一次写入后移入回收站；未选中的书签及正文保持不变。
 - 删除过程中禁用批量删除按钮。失败时重新读取书签并显示错误，成功后只清除本次提交的选择。
 - 正常情况下由存储监听器刷新列表；监听器被批量 AI 等操作暂停时，删除完成后主动刷新。
@@ -1801,6 +1804,46 @@ interface Source {
 ```
 
 ---
+
+### VirtualBookmarkList
+
+“我的收藏”的列表视图。每行占用 104px，视口上下各预渲染 5 行。滚动只更新行窗口，移出窗口的节点随组件卸载释放。
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| bookmarks | `LocalBookmark[]` | 是 | 完整筛选结果 |
+| viewportRef | `RefObject<HTMLDivElement \| null>` | 是 | ScrollArea 的滚动节点 |
+| getItemProps | `(bookmark: LocalBookmark) => BookmarkListItemProps` | 是 | 行展示信息与操作回调 |
+
+```tsx
+<VirtualBookmarkList bookmarks={filteredBookmarks} viewportRef={listViewportRef} getItemProps={getItemProps} />
+```
+
+### VisualBookmarkGallery
+
+展示有截图的书签。按实际 CSS 网格列数和卡片高度虚拟化，视口上下各预渲染两行。窗口宽度变化时重测。只为挂载的卡片读取缩略图，卸载时释放 Blob URL。
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| bookmarks | `LocalBookmark[]` | 是 | 完整筛选结果 |
+| screenshotIndex | `Readonly<Record<string, unknown>>` | 是 | 按书签 ID 索引的截图元数据 |
+| viewportRef | `RefObject<HTMLDivElement \| null>` | 是 | ScrollArea 的滚动节点 |
+| selectedIds | `Set<string>` | 是 | 当前选择 |
+| onToggleSelect | `(id: string) => void` | 是 | 切换勾选 |
+| onViewScreenshot | `(bookmark: LocalBookmark) => void` | 是 | 查看大图 |
+| onOpenBookmark | `(url: string) => void` | 是 | 打开链接 |
+
+```tsx
+<VisualBookmarkGallery
+  bookmarks={filteredBookmarks}
+  screenshotIndex={screenshotIndex}
+  viewportRef={listViewportRef}
+  selectedIds={selectedIds}
+  onToggleSelect={toggleSelect}
+  onViewScreenshot={setScreenshotBookmark}
+  onOpenBookmark={openBookmark}
+/>
+```
 
 ### BookmarkListItem
 
@@ -3665,9 +3708,11 @@ const { selectedIds, toggleSelect, toggleSelectAll } = useBookmarkSelection();
 
 | Param        | Type                   | Default | Description                    |
 | ------------ | ---------------------- | ------- | ------------------------------ |
-| items        | `{ id: string }[]`     | -       | 书签列表                       |
-| estimateSize | `number`               | `88`    | 每项估计高度（像素）           |
-| overscan     | `number`               | `5`     | 过扫描数量（预渲染的额外项数） |
+| items | `readonly { id: string }[]` | - | 书签列表 |
+| parentRef | `RefObject<HTMLDivElement \| null>` | 内部 ref | 可复用外层 ScrollArea 的 viewportRef |
+| columns | `number` | 1 | 每行的书签数 |
+| estimateSize | `number`               | `88`    | 每行高度（含间距，像素）           |
+| overscan     | `number`               | `5`     | 预渲染的额外行数 |
 
 **返回值：**
 
@@ -3678,7 +3723,6 @@ const { selectedIds, toggleSelect, toggleSelectAll } = useBookmarkSelection();
 | virtualItems     | `VirtualItem[]`                           | 当前可见的虚拟项列表       |
 | totalSize        | `number`                                  | 列表总高度（像素）         |
 | scrollToBookmark | `(bookmarkId: string) => void`            | 滚动到指定书签             |
-| bookmarkRefs     | `RefObject<Map<string, HTMLElement>>`     | 书签元素引用 Map           |
 
 **用法示例：**
 
@@ -3688,7 +3732,6 @@ const {
   virtualItems,
   totalSize,
   scrollToBookmark,
-  bookmarkRefs,
 } = useVirtualBookmarkList({
   items: filteredBookmarks,
   estimateSize: 88,

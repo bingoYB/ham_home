@@ -165,3 +165,56 @@ test.describe("LIB 瀑布流布局", () => {
     expect(cleared.overlaps).toEqual([]);
   });
 });
+
+test("LIB-011 大库直接拖到底不补挂中间的卡片，回滚后重测高度", async ({
+  context, extensionId, extensionWorker, e2eVariant,
+}) => {
+  await resetExtensionData(extensionWorker, { settings: e2eVariant.settings });
+  const bookmarks = createVariedBookmarks(2_000);
+  await seedBookmarks(extensionWorker, bookmarks);
+  const page = await openAppPage(context, extensionId);
+  await expect(page.getByText(bookmarks[0].title, { exact: true })).toBeInViewport();
+
+  // 计入同一帧内创建后又移除的隐藏测量项，不能只数稳定后的 DOM。
+  const grid = page.locator(".masonry");
+  const added = await grid.evaluate(async (element, last) => {
+    let mounted = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) mounted += record.addedNodes.length;
+    });
+    observer.observe(element, { childList: true });
+    const viewport = element.closest("[data-radix-scroll-area-viewport]")!;
+    viewport.scrollTop = viewport.scrollHeight;
+    for (let frame = 0; frame < 90; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (element.textContent?.includes(last)) break;
+    }
+    observer.disconnect();
+    return mounted;
+  }, bookmarks[bookmarks.length - 1].title);
+  expect(added).toBeLessThan(100);
+  const last = page.getByText(bookmarks[bookmarks.length - 1].title);
+  await expect(last).toBeInViewport();
+
+  // 模拟最后一张图片解码后卡片增高，触发真实的 ResizeObserver。
+  const viewport = page.locator("[data-radix-scroll-area-viewport]").filter({ has: grid });
+  const oldHeight = await viewport.evaluate((el) => el.scrollHeight);
+  await last.evaluate((element) => {
+    element.closest<HTMLElement>('[role="listitem"]')!.style.minHeight = "900px";
+  });
+  await expect.poll(async () => viewport.evaluate((el) => el.scrollHeight)).toBeGreaterThan(oldHeight + 200);
+  await expect.poll(async () =>
+    viewport.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+
+  await grid.evaluate((element) => {
+    const viewport = element.closest("[data-radix-scroll-area-viewport]")!;
+    viewport.scrollTop = viewport.scrollHeight / 2;
+  });
+  await expect.poll(async () => (await collectLayout(page)).inViewportCount).toBeGreaterThan(2);
+  await expect.poll(async () => (await collectLayout(page)).overlaps).toEqual([]);
+  await grid.evaluate((element) => {
+    element.closest("[data-radix-scroll-area-viewport]")!.scrollTop = 0;
+  });
+  await expect(page.getByText(bookmarks[0].title, { exact: true })).toBeInViewport();
+});

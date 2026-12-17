@@ -9,7 +9,7 @@ import type { LocalCategory } from '@/types';
  */
 export function getCategoryPath(
   categoryId: string | null,
-  categories: LocalCategory[],
+  categories: LocalCategory[] | ReadonlyMap<string, LocalCategory>,
   uncategorizedLabel: string
 ): string {
   if (!categoryId) return uncategorizedLabel;
@@ -17,8 +17,12 @@ export function getCategoryPath(
   const path: string[] = [];
   let currentId: string | null = categoryId;
 
-  while (currentId) {
-    const cat = categories.find((c) => c.id === currentId);
+  const seen = new Set<string>();
+  while (currentId && !seen.has(currentId)) {
+    seen.add(currentId);
+    const cat: LocalCategory | undefined = Array.isArray(categories)
+      ? categories.find((c) => c.id === currentId)
+      : categories.get(currentId);
     if (!cat) break;
     path.unshift(cat.name);
     currentId = cat.parentId;
@@ -27,12 +31,20 @@ export function getCategoryPath(
   return path.length > 0 ? path.join(' > ') : uncategorizedLabel;
 }
 
+export function createBookmarkDateFormatter(language: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(language, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 /**
  * 格式化日期显示
  */
 export function formatDate(
   timestamp: number,
-  language: string,
+  language: string | Intl.DateTimeFormat,
   todayLabel: string,
   yesterdayLabel: string
 ): string {
@@ -44,11 +56,8 @@ export function formatDate(
   if (days === 1) return yesterdayLabel;
   if (days < 7) return `${days}d ago`;
 
-  return new Intl.DateTimeFormat(language, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(new Date(timestamp));
+  const formatter = typeof language === 'string' ? createBookmarkDateFormatter(language) : language;
+  return formatter.format(timestamp);
 }
 
 /**

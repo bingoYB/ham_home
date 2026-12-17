@@ -41,7 +41,7 @@ import { CategoryFilterDropdown } from "@/components/common/CategoryTree";
 import { ContentTypeFilterDropdown } from "@/components/common/ContentTypeFilterDropdown";
 import {
   BookmarkCard,
-  BookmarkListItem,
+  type BookmarkListItemProps,
   EditBookmarkDialog,
   SnapshotViewer,
   BatchTagDialog,
@@ -65,10 +65,10 @@ import { useScrollToTopOnChange } from "@/hooks/useScrollToTopOnChange";
 import { useBookmarkSelection } from "@/hooks/useBookmarkSelection";
 import { useBatchBookmarkDelete } from "@/hooks/useBatchBookmarkDelete";
 import { useMasonryLayout } from "@/hooks/useMasonryLayout";
-import { useVirtualBookmarkList } from "@/hooks/useVirtualBookmarkList";
+import { VirtualBookmarkList } from "@/components/bookmarkListMng/VirtualBookmarkList";
 import { BatchAIOrganizeButton } from "@/components/bookmarkListMng/BatchAIOrganizeButton";
 import { useBatchAITask } from "@/hooks/useBatchAITask";
-import { getCategoryPath, formatDate } from "@/utils/bookmark-utils";
+import { createBookmarkDateFormatter, getCategoryPath, formatDate } from "@/utils/bookmark-utils";
 import { configStorage } from "@/lib/storage/config-storage";
 import { pinStorage } from "@/lib/storage";
 import { bookmarkScreenshotStorage } from "@/lib/storage/bookmark-screenshot-storage";
@@ -223,11 +223,6 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
 
   // 当前书签列表由关键词、分类、标签、时间和自定义筛选器共同决定。
   const filteredBookmarks = keywordFilteredBookmarks;
-  const screenshotIds = useMemo(
-    () => new Set(Object.keys(screenshotIndex)),
-    [screenshotIndex],
-  );
-
   // 处理关键词搜索查询变化
   const handleKeywordQueryChange = useCallback(
     (query: string) => {
@@ -281,29 +276,8 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
   const { containerRef: masonryContainerRef, config: masonryConfig } =
     useMasonryLayout();
 
-  // 虚拟列表（列表视图）
-  const {
-    parentRef: virtualListParentRef,
-    virtualItems,
-    totalSize: virtualListTotalSize,
-    bookmarkRefs: virtualBookmarkRefs,
-  } = useVirtualBookmarkList({
-    items: filteredBookmarks,
-    estimateSize: 104, // 88px content + 16px gap
-    overscan: 5,
-  });
-
-  // ScrollArea 的 viewport 才是真正滚动的节点，瀑布流和虚拟列表都要拿到它。
-  // 不能让瀑布流自己向上查找：Radix 在指针进入前把 viewport 的 overflow 设成
-  // hidden，查找会一路越过它，最后退化成监听 window 滚动。
+  // 三种视图只在各自挂载期间订阅真正滚动的 ScrollArea viewport。
   const listViewportRef = useRef<HTMLDivElement | null>(null);
-  const setListViewport = useCallback(
-    (node: HTMLDivElement | null) => {
-      listViewportRef.current = node;
-      virtualListParentRef.current = node;
-    },
-    [virtualListParentRef],
-  );
   const getListViewport = useCallback(() => listViewportRef.current, []);
 
   // 分类或筛选条件变化意味着列表整体换了一批内容：滚动位置回到顶部，
@@ -397,33 +371,23 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
   const hasTimeOrCustomFilter =
     timeRange.type !== "all" || !!selectedCustomFilterId;
 
-  // 获取分类路径的包装函数
-  const getBookmarkCategoryPath = useCallback(
-    (categoryId: string | null) =>
-      getCategoryPath(
-        categoryId,
-        categories,
-        t("bookmark:bookmark.uncategorized"),
-      ),
-    [categories, t],
+  // 滚动时复用分类索引和日期格式器，只格式化新进入视口的书签。
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
   );
-
-  // 格式化日期的包装函数
-  const formatBookmarkDate = useCallback(
-    (timestamp: number) =>
-      formatDate(
-        timestamp,
-        i18n.language,
-        t("common:common.today") || "今天",
-        t("common:common.yesterday") || "昨天",
-      ),
-    [i18n.language, t],
+  const dateFormatter = useMemo(
+    () => createBookmarkDateFormatter(i18n.language),
+    [i18n.language],
   );
+  const uncategorized = t("bookmark:bookmark.uncategorized");
+  const today = t("common:common.today") || "今天";
+  const yesterday = t("common:common.yesterday") || "昨天";
 
   // 打开书签
-  const openBookmark = (url: string) => {
+  const openBookmark = useCallback((url: string) => {
     window.open(url, "_blank");
-  };
+  }, []);
 
   // 处理编辑完成
   const handleEditSaved = () => {
@@ -570,15 +534,17 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
     }
   };
 
-  const handleBatchSyncToObsidian = async () => {
-    if (selectedIds.size === 0) return;
-    
-    // 过滤出有快照的书签
-    const idsWithSnapshot = Array.from(selectedIds).filter(id => {
-      const bookmark = bookmarks.find(b => b.id === id);
-      return bookmark?.hasSnapshot;
-    });
+  // 全选时避免为每个 ID 从头遍历整个库，保留原选择顺序。
+  const idsWithSnapshot = useMemo(() => {
+    if (!selectedIds.size) return [];
+    const withSnapshot = new Set<string>();
+    for (const bookmark of bookmarks) {
+      if (bookmark.hasSnapshot && selectedIds.has(bookmark.id)) withSnapshot.add(bookmark.id);
+    }
+    return Array.from(selectedIds).filter((id) => withSnapshot.has(id));
+  }, [bookmarks, selectedIds]);
 
+  const handleBatchSyncToObsidian = async () => {
     if (idsWithSnapshot.length === 0) {
       toast.error(t("bookmark:bookmark.snapshot.noSnapshotToSync"));
       return;
@@ -593,6 +559,33 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
       }),
     );
   };
+
+  const getItemProps = (bookmark: LocalBookmark): BookmarkListItemProps => ({
+    bookmark,
+    categoryName: getCategoryPath(bookmark.categoryId, categoryById, uncategorized),
+    formattedDate: formatDate(bookmark.createdAt, dateFormatter, today, yesterday),
+    isSelected: selectedIds.has(bookmark.id),
+    onToggleSelect: () => toggleSelect(bookmark.id),
+    onOpen: () => openBookmark(bookmark.url),
+    onEdit: () => setEditingBookmark(bookmark),
+    onDelete: () => handleDelete(bookmark),
+    onViewScreenshot: screenshotIndex[bookmark.id]
+      ? () => setScreenshotBookmark(bookmark)
+      : undefined,
+    onViewSnapshot: bookmark.hasSnapshot ? () => handleViewSnapshot(bookmark) : undefined,
+    onDeleteSnapshot: bookmark.hasSnapshot
+      ? () => handleDeleteBookmarkSnapshot(bookmark)
+      : undefined,
+    onSyncToObsidian: () => handleSyncToObsidian(bookmark),
+    onTogglePin: () => handleToggleBookmarkPin(bookmark),
+    isPinned: pinnedBookmarkIds.has(bookmark.id),
+    onReanalyzeAI: () => startBatchAITask([bookmark.id]),
+    isProcessingAI: isBatchAIProcessing,
+    hasScreenshot: !!screenshotIndex[bookmark.id],
+    subject: toSubjectContent(clipSubjectIndex[bookmark.id]),
+    onOpenSubject: () => setSubjectBookmark(bookmark),
+    t,
+  });
 
   return (
     <div className="flex min-h-0 flex-1 bg-background">
@@ -871,7 +864,7 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
                     variant="secondary"
                     size="sm"
                     onClick={handleBatchSyncToObsidian}
-                    disabled={!Array.from(selectedIds).some(id => bookmarks.find(b => b.id === id)?.hasSnapshot)}
+                    disabled={idsWithSnapshot.length === 0}
                   >
                     <Download className="h-4 w-4 mr-1" />
                     {t("bookmark:bookmark.snapshot.syncSelectedToObsidian")}
@@ -952,13 +945,13 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
         // viewport 的 overflow 设成 hidden，容器此时还不是滚动容器
         type="auto"
         className="min-h-0 flex-1"
-        viewportRef={setListViewport}
+        viewportRef={listViewportRef}
         // Radix 的内容层默认 display:table 且高度自适应，这里改成块级并撑满，
         // 让内部的 min-h-full / flex-1 能正常计算
         viewportClassName="[&>div]:block! [&>div]:h-full"
       >
         <div
-          ref={viewMode === "grid" ? masonryContainerRef : undefined}
+          ref={masonryContainerRef}
           // pb-24 是给右下角悬浮的 Agent 入口留的末尾空白：它跟着内容滚动，
           // 不会像放在外层布局上那样在视口底部压出一条空带
           className="flex min-h-full flex-col p-6 pb-24"
@@ -1026,116 +1019,24 @@ export function BookmarksPage({ onViewChange }: BookmarksPageProps) {
               gutter={16}
               columnSize={masonryConfig.columnSize}
               columnNum={masonryConfig.cols}
-              render={(bookmark, _index, columnWidth) => {
-                const bm = bookmark as LocalBookmark;
-                return (
-                  <div
-                    key={bm.id}
-                  >
-                    <BookmarkCard
-                      bookmark={bm}
-                      categoryName={getBookmarkCategoryPath(bm.categoryId)}
-                      formattedDate={formatBookmarkDate(bm.createdAt)}
-                      isSelected={selectedIds.has(bm.id)}
-                      isHighlighted={false}
-                      onToggleSelect={() => toggleSelect(bm.id)}
-                      onOpen={() => openBookmark(bm.url)}
-                      onEdit={() => setEditingBookmark(bm)}
-                      onDelete={() => handleDelete(bm)}
-                      onViewScreenshot={
-                        screenshotIndex[bm.id]
-                          ? () => setScreenshotBookmark(bm)
-                          : undefined
-                      }
-                      onViewSnapshot={
-                        bm.hasSnapshot ? () => handleViewSnapshot(bm) : undefined
-                      }
-                      onDeleteSnapshot={
-                        bm.hasSnapshot
-                          ? () => handleDeleteBookmarkSnapshot(bm)
-                          : undefined
-                      }
-                      onSyncToObsidian={() => handleSyncToObsidian(bm)}
-                      onTogglePin={() => handleToggleBookmarkPin(bm)}
-                      isPinned={pinnedBookmarkIds.has(bm.id)}
-                      onReanalyzeAI={() => startBatchAITask([bm.id])}
-                      isProcessingAI={isBatchAIProcessing}
-                      // 用瀑布流实际算出的列宽，避免卡片宽度和单元格宽度两套来源
-                      columnSize={columnWidth}
-                      hasScreenshot={!!screenshotIndex[bm.id]}
-                      subject={toSubjectContent(clipSubjectIndex[bm.id])}
-                      onOpenSubject={() => setSubjectBookmark(bm)}
-                      t={t}
-                    />
-                  </div>
-                );
-              }}
+              render={(bookmark, _index, columnWidth) => (
+                <BookmarkCard
+                  {...getItemProps(bookmark as LocalBookmark)}
+                  columnSize={columnWidth}
+                />
+              )}
             />
           ) : viewMode === "list" ? (
-            <div
-              data-testid="bookmark-virtual-list"
-              className="relative w-full shrink-0"
-              style={{ height: `${virtualListTotalSize}px` }}
-            >
-              {virtualItems.map((virtualItem) => {
-                const bookmark = filteredBookmarks[virtualItem.index];
-                if (!bookmark) return null;
-                return (
-                  <div
-                    key={virtualItem.key}
-                    data-index={virtualItem.index}
-                    ref={(el) => {
-                      if (el) virtualBookmarkRefs.current.set(bookmark.id, el);
-                    }}
-                    className="absolute left-0 right-0"
-                    style={{
-                      top: `${virtualItem.start}px`,
-                      height: `${virtualItem.size}px`,
-                    }}
-                  >
-                    <BookmarkListItem
-                      bookmark={bookmark}
-                      categoryName={getBookmarkCategoryPath(bookmark.categoryId)}
-                      formattedDate={formatBookmarkDate(bookmark.createdAt)}
-                      isSelected={selectedIds.has(bookmark.id)}
-                      isHighlighted={false}
-                      onToggleSelect={() => toggleSelect(bookmark.id)}
-                      onOpen={() => openBookmark(bookmark.url)}
-                      onEdit={() => setEditingBookmark(bookmark)}
-                      onDelete={() => handleDelete(bookmark)}
-                      onViewScreenshot={
-                        screenshotIndex[bookmark.id]
-                          ? () => setScreenshotBookmark(bookmark)
-                          : undefined
-                      }
-                      onViewSnapshot={
-                        bookmark.hasSnapshot
-                          ? () => handleViewSnapshot(bookmark)
-                          : undefined
-                      }
-                      onDeleteSnapshot={
-                        bookmark.hasSnapshot
-                          ? () => handleDeleteBookmarkSnapshot(bookmark)
-                          : undefined
-                      }
-                      onSyncToObsidian={() => handleSyncToObsidian(bookmark)}
-                      onTogglePin={() => handleToggleBookmarkPin(bookmark)}
-                      isPinned={pinnedBookmarkIds.has(bookmark.id)}
-                      onReanalyzeAI={() => startBatchAITask([bookmark.id])}
-                      isProcessingAI={isBatchAIProcessing}
-                      hasScreenshot={!!screenshotIndex[bookmark.id]}
-                      subject={toSubjectContent(clipSubjectIndex[bookmark.id])}
-                      onOpenSubject={() => setSubjectBookmark(bookmark)}
-                      t={t}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+            <VirtualBookmarkList
+              bookmarks={filteredBookmarks}
+              viewportRef={listViewportRef}
+              getItemProps={getItemProps}
+            />
           ) : (
             <VisualBookmarkGallery
               bookmarks={filteredBookmarks}
-              screenshotIds={screenshotIds}
+              screenshotIndex={screenshotIndex}
+              viewportRef={listViewportRef}
               selectedIds={selectedIds}
               onToggleSelect={toggleSelect}
               onViewScreenshot={setScreenshotBookmark}

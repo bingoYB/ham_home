@@ -1,7 +1,7 @@
 /**
  * 瀑布流组件
  *
- * 基于 masonic 的布局原语（`usePositioner` / `useResizeObserver` / `useMasonry`）实现，
+ * 基于 masonic 的布局原语（`usePositioner` / `useMasonry`）实现，
  * 对外保持原有的 props / ref API 不变。
  *
  * 为什么换掉自研实现：原实现把「本次要渲染哪些卡片」包在 `useMemo` 里，而
@@ -20,10 +20,11 @@ import * as React from "react";
 import {
   useMasonry,
   usePositioner,
-  useResizeObserver,
   type PositionerItem,
   type RenderComponentProps,
 } from "masonic";
+import { useMasonryJump } from "../hooks/useMasonryJump";
+import { useMasonryResizeObserver } from "../hooks/useMasonryResizeObserver";
 import {
   useScrollContainerMetrics,
   useScrollElement,
@@ -115,6 +116,21 @@ function Brick({ data, index, width }: RenderComponentProps<AnyRecord>) {
   return <>{renderBrick ? renderBrick(data, index, width) : null}</>;
 }
 
+interface MasonryCellProps extends React.HTMLAttributes<HTMLDivElement> {
+  children: React.ReactElement<RenderComponentProps<AnyRecord>>;
+}
+
+// useMasonry 将带 index 的渲染组件作为单元格的唯一子元素。
+const MasonryCell = React.forwardRef<HTMLDivElement, MasonryCellProps>(
+  function MasonryCell({ children, ...props }, ref) {
+    return (
+      <div {...props} ref={ref} data-masonry-index={children.props.index}>
+        {children}
+      </div>
+    );
+  },
+);
+
 // ==================== 主组件 ====================
 
 export default React.forwardRef<MasonryRef, MasonryProps>(function Masonry(
@@ -144,7 +160,7 @@ export default React.forwardRef<MasonryRef, MasonryProps>(function Masonry(
     containerRef,
     resolvedScrollElement
   );
-  const { scrollTop, isScrolling } = useScrollPosition(
+  const { scrollTop, isScrolling, syncScrollTop } = useScrollPosition(
     resolvedScrollElement,
     offset
   );
@@ -201,7 +217,7 @@ export default React.forwardRef<MasonryRef, MasonryProps>(function Masonry(
     // 调用方需保证 bricks 引用稳定（memo 化），否则每次父级渲染都会重新测量。
     [layoutVersion, bricks, childNodes.length]
   );
-  const resizeObserver = useResizeObserver(positioner);
+  const { resizeObserver } = useMasonryResizeObserver(positioner);
 
   React.useImperativeHandle(
     ref,
@@ -237,12 +253,24 @@ export default React.forwardRef<MasonryRef, MasonryProps>(function Masonry(
   // 测出来的高度会被缓存下来，后续修正宽度也救不回来。
   const ready = width > 0;
 
+  const { pending } = useMasonryJump({
+    positioner,
+    scrollElement: resolvedScrollElement,
+    count: ready ? items.length : 0,
+    syncScrollTop,
+    scrollTop,
+    height,
+    itemHeightEstimate,
+    gutter,
+  });
+
   const grid = useMasonry<AnyRecord>({
     positioner,
     resizeObserver,
     items: ready ? items : EMPTY_ITEMS,
-    height: ready ? height : 0,
-    scrollTop,
+    // 跳转准备期间保持容器总高度，在绘制前完成定位，禁止全量补测。
+    height: ready && !pending ? height : 0,
+    scrollTop: ready && height > 0 && !pending ? scrollTop : 0,
     isScrolling,
     overscanBy: threshold,
     itemHeightEstimate,
@@ -251,6 +279,7 @@ export default React.forwardRef<MasonryRef, MasonryProps>(function Masonry(
     containerRef,
     role: "list",
     tabIndex: -1,
+    itemAs: MasonryCell,
     render: Brick,
     onRender: handleRender,
   });
