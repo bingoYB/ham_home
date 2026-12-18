@@ -1,0 +1,167 @@
+- generic [ref=f2e3]:
+  - generic [ref=f2e6]:
+    - list [ref=f2e8]:
+      - listitem [ref=f2e9]:
+        - link "HamHome HamHome 你有 2 个书签" [ref=f2e10] [cursor=pointer]:
+          - /url: "#"
+          - img "HamHome" [ref=f2e12]
+          - generic [ref=f2e13]:
+            - generic [ref=f2e14]: HamHome
+            - generic [ref=f2e15]: 你有 2 个书签
+    - list [ref=f2e18]:
+      - listitem [ref=f2e19]:
+        - link "我的收藏" [ref=f2e20] [cursor=pointer]:
+          - /url: "#all"
+        - generic: "2"
+      - listitem [ref=f2e24]:
+        - link "稍后读" [ref=f2e25] [cursor=pointer]:
+          - /url: "#read-later"
+        - generic: "0"
+      - listitem [ref=f2e29]:
+        - link "书签体检" [ref=f2e30] [cursor=pointer]:
+          - /url: "#health"
+      - listitem [ref=f2e35]:
+        - link "标签页" [ref=f2e36] [cursor=pointer]:
+          - /url: "#tabs"
+        - generic: "2"
+      - listitem [ref=f2e40]:
+        - link "工作空间" [ref=f2e41] [cursor=pointer]:
+          - /url: "#workspaces"
+      - listitem [ref=f2e46]:
+        - link "Tab 分组" [ref=f2e47] [cursor=pointer]:
+          - /url: "#tab-groups"
+      - listitem [ref=f2e53]:
+        - link "分类" [ref=f2e54] [cursor=pointer]:
+          - /url: "#categories"
+        - generic: "0"
+      - listitem [ref=f2e58]:
+        - link "标签" [ref=f2e59] [cursor=pointer]:
+          - /url: "#tags"
+        - generic: "0"
+      - listitem [ref=f2e64]:
+        - link "隐私" [ref=f2e65] [cursor=pointer]:
+          - /url: "#privacy"
+      - listitem [ref=f2e69]:
+        - link "导入/导出" [ref=f2e70] [cursor=pointer]:
+          - /url: "#import-export"
+      - listitem [ref=f2e75]:
+        - link "回收站" [ref=f2e76] [cursor=pointer]:
+          - /url: "#trash"
+      - listitem [ref=f2e81]:
+        - link "设置" [ref=f2e82] [cursor=pointer]:
+          - /url: "#settings"
+      - listitem [ref=f2e87]:
+        - link "关于" [ref=f2e88] [cursor=pointer]:
+          - /url: "#about"
+    - generic [ref=f2e93]:
+      - generic [ref=f2e94]:
+        - generic [ref=f2e95]:
+          - generic [ref=f2e96]: 存储
+          - generic [ref=f2e102]: 0.98 KB
+        - generic [ref=f2e103] [cursor=pointer]:
+          - generic [ref=f2e104]: WebDAV 同步
+          - generic [ref=f2e108]: 未开启
+      - button [ref=f2e109]:
+        - generic [ref=f2e112]:
+          - paragraph [ref=f2e113]: HamHome
+          - paragraph [ref=f2e114]: 你有 2 个书签
+  - main [ref=f2e115]:
+    - generic [ref=f2e116]:
+      - generic [ref=f2e117]:
+        - button "Toggle Sidebar" [ref=f2e118] [cursor=pointer]
+        - navigation "breadcrumb" [ref=f2e120]:
+          - list [ref=f2e121]:
+            - listitem [ref=f2e122]:
+              - link "导入/导出" [disabled] [ref=f2e123]
+      - generic [ref=f2e124]:
+        - button "查看仓库" [ref=f2e125] [cursor=pointer]
+        - button [ref=f2e126] [cursor=pointer]
+        - switch [ref=f2e134]
+        - button "Auto" [ref=f2e137] [cursor=pointer]
+    - main [ref=f2e139]:
+      - generic [ref=f2e145]:
+        - generic [ref=f2e146]:
+          - generic [ref=f2e147]:
+            - generic [ref=f2e148]: 导出数据
+            - generic [ref=f2e153]: 将你的书签数据导出为文件备份
+          - generic [ref=f2e154]:
+            - generic [ref=f2e155]:
+              - button [ref=f2e156]:
+                - generic [ref=f2e164]:
+                  - heading "JSON 格式" [level=3] [ref=f2e165]
+                  - paragraph [ref=f2e166]: 完整数据备份
+                - paragraph [ref=f2e167]: 包含所有书签、分类信息，可用于完整恢复数据
+              - button [ref=f2e168]:
+                - generic [ref=f2e174]:
+                  - heading "HTML 格式" [level=3] [ref=f2e175]
+                  - paragraph [ref=f2e176]: 可浏览的网页
+                - paragraph [ref=f2e177]: 生成美观的 HTML 页面，可直接在浏览器中查看
+            - generic [ref=f2e178] [cursor=pointer]:
+              - checkbox "同时导出标签页归档 默认不包含。归档里可能含有登录链接或一次性令牌，分享导出文件前请注意。" [ref=f2e179]
+              - generic [ref=f2e180]:
+                - generic [ref=f2e181]: 同时导出标签页归档
+                - generic [ref=f2e182]: 默认不包含。归档里可能含有登录链接或一次性令牌，分享导出文件前请注意。
+            - generic [ref=f2e183]: 当前共有 2 个书签，0 个分类
+        - generic [ref=f2e184]:
+          - generic [ref=f2e185]:
+            - generic [ref=f2e186]: 导入数据
+            - generic [ref=f2e191]: 从文件导入书签数据
+          - generic [ref=f2e192]:
+            - generic [ref=f2e193]:
+              - generic [ref=f2e195]:
+                - checkbox "保留书签目录结构" [checked] [ref=f2e196]
+                - generic [ref=f2e197]:
+                  - generic [ref=f2e198] [cursor=pointer]: 保留书签目录结构
+                  - paragraph [ref=f2e204]: 导入 HTML 书签时，自动将文件夹转换为分类，保持书签的层级结构
+              - generic [ref=f2e206]:
+                - checkbox "使用 AI 自动分类打标" [ref=f2e207]
+                - generic [ref=f2e208]:
+                  - generic [ref=f2e209] [cursor=pointer]: 使用 AI 自动分类打标
+                  - paragraph [ref=f2e212]: 导入时使用 AI 分析书签内容，自动生成摘要、分类和标签（与保留目录结构互斥）
+            - generic [ref=f2e213]:
+              - button [ref=f2e214]:
+                - generic [ref=f2e220]:
+                  - heading "点击选择文件" [level=3] [ref=f2e221]
+                  - paragraph [ref=f2e222]: 支持 JSON 和 HTML 格式
+              - button [ref=f2e223]:
+                - generic [ref=f2e228]:
+                  - heading "从浏览器导入" [level=3] [ref=f2e229]
+                  - paragraph [ref=f2e230]: 直接读取当前浏览器的书签数据
+            - generic [ref=f2e234]:
+              - paragraph [ref=f2e235]: 导入失败
+              - paragraph [ref=f2e236]: "TEST: browser storage quota exceeded"
+            - button "查看失败清单（2）" [ref=f2e238] [cursor=pointer]
+            - generic [ref=f2e239]:
+              - strong [ref=f2e240]: 支持的格式：
+              - list [ref=f2e241]:
+                - listitem [ref=f2e242]: HamHome JSON 导出文件
+                - listitem [ref=f2e243]: 浏览器书签 HTML 文件（从 Chrome/Firefox/Edge 导出）
+        - generic [ref=f2e244]:
+          - generic [ref=f2e245]:
+            - generic [ref=f2e246]: 同步到浏览器书签栏
+            - generic [ref=f2e253]: 将 HamHome 中的分类和书签反向同步到浏览器原生书签栏，按分类层级自动创建文件夹
+          - generic [ref=f2e254]:
+            - generic [ref=f2e255]:
+              - generic [ref=f2e257]:
+                - checkbox "使用顶层 HamHome 文件夹" [checked] [ref=f2e258]
+                - generic [ref=f2e259]:
+                  - generic [ref=f2e260]: 使用顶层 HamHome 文件夹
+                  - paragraph [ref=f2e270]: 开启后，所有内容在书签栏内被包裹在 "HamHome" 文件夹中；关闭同层级分类直接展开在书签栏顶层
+              - generic [ref=f2e272]:
+                - checkbox "先清空已有内容再写入（覆盖模式）" [ref=f2e273]
+                - generic [ref=f2e274]:
+                  - generic [ref=f2e275] [cursor=pointer]: 先清空已有内容再写入（覆盖模式）
+                  - paragraph [ref=f2e278]: 开启后将删除目标文件夹中的所有现有内容再重新写入，实现全量覆盖；关闭则增量吸并（跳过已存在 URL）
+              - generic [ref=f2e280]:
+                - checkbox "自动全局跳过重复书签" [checked] [ref=f2e281]
+                - generic [ref=f2e282]:
+                  - generic [ref=f2e283] [cursor=pointer]: 自动全局跳过重复书签
+                  - paragraph [ref=f2e286]: 开启后将扫描浏览器所有书签，确保本次同步的书签在浏览器中不会出现重复的 URL
+            - button [ref=f2e287]:
+              - generic [ref=f2e295]:
+                - heading "立即同步到浏览器书签栏" [level=3] [ref=f2e296]
+                - paragraph [ref=f2e297]: 将 2 个书签、0 个分类写入浏览器书签栏
+  - generic [ref=f2e299]:
+    - textbox "问插件功能、配置项或书签..." [ref=f2e300]
+    - button "打开全局助手" [ref=f2e301]
+  - region "Notifications alt+T"

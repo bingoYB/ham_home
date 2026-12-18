@@ -1,0 +1,234 @@
+- generic:
+  - generic:
+    - generic:
+      - generic [aria-hidden]:
+        - generic:
+          - generic:
+            - generic:
+              - list:
+                - listitem:
+                  - link:
+                    - /url: "#"
+                    - generic:
+                      - generic: HamHome
+                      - generic: 你有 1 个书签
+            - generic:
+              - generic:
+                - list:
+                  - listitem:
+                    - link:
+                      - /url: "#all"
+                      - generic: 我的收藏
+                    - generic: "1"
+                  - listitem:
+                    - link:
+                      - /url: "#read-later"
+                      - generic: 稍后读
+                    - generic: "0"
+                  - listitem:
+                    - link:
+                      - /url: "#health"
+                      - generic: 书签体检
+                  - listitem:
+                    - link:
+                      - /url: "#tabs"
+                      - generic: 标签页
+                    - generic: "2"
+                  - listitem:
+                    - link:
+                      - /url: "#workspaces"
+                      - generic: 工作空间
+                  - listitem:
+                    - link:
+                      - /url: "#tab-groups"
+                      - generic: Tab 分组
+                  - listitem:
+                    - link:
+                      - /url: "#categories"
+                      - generic: 分类
+                    - generic: "0"
+                  - listitem:
+                    - link:
+                      - /url: "#tags"
+                      - generic: 标签
+                    - generic: "0"
+                  - listitem:
+                    - link:
+                      - /url: "#privacy"
+                      - generic: 隐私
+                  - listitem:
+                    - link:
+                      - /url: "#import-export"
+                      - generic: 导入/导出
+                  - listitem:
+                    - link:
+                      - /url: "#trash"
+                      - generic: 回收站
+                  - listitem:
+                    - link:
+                      - /url: "#settings"
+                      - generic: 设置
+                  - listitem:
+                    - link:
+                      - /url: "#about"
+                      - generic: 关于
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic: 存储
+                    - generic: 0.49 KB
+                  - generic:
+                    - generic: WebDAV 同步
+                    - generic: 未开启
+                - button:
+                  - generic:
+                    - paragraph: HamHome
+                    - paragraph: 你有 1 个书签
+      - main [aria-hidden]:
+        - generic:
+          - generic:
+            - button:
+              - generic: Toggle Sidebar
+            - navigation:
+              - list:
+                - listitem:
+                  - link [disabled]: 导入/导出
+          - generic:
+            - button
+            - button
+            - generic:
+              - switch
+            - button:
+              - generic: Auto
+        - main:
+          - generic:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic: 导出数据
+                          - generic: 将你的书签数据导出为文件备份
+                        - generic:
+                          - generic:
+                            - button:
+                              - generic:
+                                - generic:
+                                  - heading [level=3]: JSON 格式
+                                  - paragraph: 完整数据备份
+                              - paragraph: 包含所有书签、分类信息，可用于完整恢复数据
+                            - button:
+                              - generic:
+                                - generic:
+                                  - heading [level=3]: HTML 格式
+                                  - paragraph: 可浏览的网页
+                              - paragraph: 生成美观的 HTML 页面，可直接在浏览器中查看
+                          - generic:
+                            - checkbox
+                            - generic:
+                              - generic: 同时导出标签页归档
+                              - generic: 默认不包含。归档里可能含有登录链接或一次性令牌，分享导出文件前请注意。
+                          - generic: 当前共有 1 个书签，0 个分类
+                      - generic:
+                        - generic:
+                          - generic: 导入数据
+                          - generic: 从文件导入书签数据
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - checkbox [checked]
+                                - generic:
+                                  - generic: 保留书签目录结构
+                                  - paragraph: 导入 HTML 书签时，自动将文件夹转换为分类，保持书签的层级结构
+                            - generic:
+                              - generic:
+                                - checkbox
+                                - generic:
+                                  - generic: 使用 AI 自动分类打标
+                                  - paragraph: 导入时使用 AI 分析书签内容，自动生成摘要、分类和标签（与保留目录结构互斥）
+                          - generic:
+                            - button:
+                              - generic:
+                                - generic:
+                                  - heading [level=3]: 点击选择文件
+                                  - paragraph: 支持 JSON 和 HTML 格式
+                            - button:
+                              - generic:
+                                - generic:
+                                  - heading [level=3]: 从浏览器导入
+                                  - paragraph: 直接读取当前浏览器的书签数据
+                          - generic:
+                            - generic:
+                              - paragraph: 导入完成，存在失败项
+                              - paragraph: 成功导入 1 个书签，跳过 1 个重复项
+                          - generic:
+                            - button [expanded]: 查看失败清单（3）
+                          - generic:
+                            - strong: 支持的格式：
+                            - list:
+                              - listitem: HamHome JSON 导出文件
+                              - listitem: 浏览器书签 HTML 文件（从 Chrome/Firefox/Edge 导出）
+                      - generic:
+                        - generic:
+                          - generic: 同步到浏览器书签栏
+                          - generic: 将 HamHome 中的分类和书签反向同步到浏览器原生书签栏，按分类层级自动创建文件夹
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - checkbox [checked]
+                                - generic:
+                                  - generic: 使用顶层 HamHome 文件夹
+                                  - paragraph: 开启后，所有内容在书签栏内被包裹在 "HamHome" 文件夹中；关闭同层级分类直接展开在书签栏顶层
+                            - generic:
+                              - generic:
+                                - checkbox
+                                - generic:
+                                  - generic: 先清空已有内容再写入（覆盖模式）
+                                  - paragraph: 开启后将删除目标文件夹中的所有现有内容再重新写入，实现全量覆盖；关闭则增量吸并（跳过已存在 URL）
+                            - generic:
+                              - generic:
+                                - checkbox [checked]
+                                - generic:
+                                  - generic: 自动全局跳过重复书签
+                                  - paragraph: 开启后将扫描浏览器所有书签，确保本次同步的书签在浏览器中不会出现重复的 URL
+                          - button:
+                            - generic:
+                              - generic:
+                                - heading [level=3]: 立即同步到浏览器书签栏
+                                - paragraph: 将 1 个书签、0 个分类写入浏览器书签栏
+      - generic [aria-hidden]:
+        - generic:
+          - textbox:
+            - /placeholder: 问插件功能、配置项或书签...
+          - button
+      - region "Notifications alt+T"
+  - dialog "导入失败清单" [ref=f1e310]:
+    - generic [ref=f1e311]:
+      - heading "导入失败清单" [level=2] [ref=f1e312]
+      - paragraph [ref=f1e313]: 导入失败 3 项，AI 分析失败 0 项。重复书签不计入失败。
+    - list "导入失败清单" [ref=f1e314]:
+      - listitem [ref=f1e315]:
+        - generic [ref=f1e316]:
+          - paragraph [ref=f1e317]: 1. 网址格式有误的书签
+          - generic [ref=f1e318]: 导入失败
+        - paragraph [ref=f1e319]: this-is-not-a-url
+        - paragraph [ref=f1e320]: 失败原因：网址格式不正确
+      - listitem [ref=f1e321]:
+        - generic [ref=f1e322]:
+          - paragraph [ref=f1e323]: 2. 缺少网址的书签
+          - generic [ref=f1e324]: 导入失败
+        - paragraph [ref=f1e325]: 未提供网址
+        - paragraph [ref=f1e326]: 失败原因：缺少书签网址
+      - listitem [ref=f1e327]:
+        - generic [ref=f1e328]:
+          - paragraph [ref=f1e329]: 3. 未命名书签
+          - generic [ref=f1e330]: 导入失败
+        - paragraph [ref=f1e331]: 未提供网址
+        - paragraph [ref=f1e332]: 失败原因：书签数据格式不正确
+    - button "关闭" [active] [ref=f1e334] [cursor=pointer]
+    - button "Close" [ref=f1e335]
