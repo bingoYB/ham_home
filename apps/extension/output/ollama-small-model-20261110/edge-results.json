@@ -1,0 +1,234 @@
+{
+  "startedAt": "2026-11-10T14:19:57.231Z",
+  "model": "qwen2.5:0.5b-instruct",
+  "config": {
+    "provider": "ollama",
+    "model": "qwen2.5:0.5b-instruct",
+    "baseUrl": "http://localhost:11434/v1",
+    "apiMode": "chat",
+    "smallModelMode": true,
+    "temperature": 0.2,
+    "presetTags": [
+      "阅读",
+      "工具",
+      "开发"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "zh-existing-category-colon",
+      "language": "zh",
+      "title": "React 组件状态管理实践",
+      "url": "https://example.com/react-state",
+      "content": "本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。",
+      "categoryNames": [
+        "开发：前端"
+      ]
+    },
+    {
+      "id": "zh-existing-tags-colon",
+      "language": "zh",
+      "title": "HTTP 缓存基础",
+      "url": "https://example.com/http-cache",
+      "content": "本文介绍 HTTP 缓存。浏览器通过 Cache-Control 和 Expires 判断缓存是否仍然有效，使用 ETag 和 Last-Modified 进行协商缓存。合理配置缓存可以减少重复下载，改善网页加载性能。",
+      "existingTags": [
+        "HTTP：缓存",
+        "Web：性能"
+      ],
+      "mode": "tags"
+    }
+  ],
+  "caseTimeoutMs": 30000,
+  "requests": [
+    {
+      "case": "connection",
+      "field": "connection",
+      "retry": false,
+      "startedAt": "2026-11-10T14:19:57.328Z",
+      "outputSchema": null,
+      "temperature": 0,
+      "prompt": "Respond with the word OK.",
+      "rawText": "OK.",
+      "toolCalls": [],
+      "usage": {
+        "inputTokens": 35,
+        "inputTokenDetails": {
+          "noCacheTokens": 1,
+          "cacheReadTokens": 34
+        },
+        "outputTokens": 3,
+        "outputTokenDetails": {
+          "textTokens": 3,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 38,
+        "reasoningTokens": 0,
+        "cachedInputTokens": 34
+      },
+      "durationMs": 125
+    },
+    {
+      "case": "zh-existing-category-colon",
+      "field": "title",
+      "retry": false,
+      "startedAt": "2026-11-10T14:19:57.536Z",
+      "outputSchema": null,
+      "temperature": 0.2,
+      "systemPrompt": "你是书签分析助手。只根据页面内容回答当前问题，不要编造，不要输出 JSON、Markdown、字段名或解释。",
+      "prompt": "language: zh\n\nurl: https://example.com/react-state\n\ntitle: React 组件状态管理实践\n\nexcerpt: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和\n\nmetadata: {}\n\nexistingTags: [\"TypeScript\",\"编程\",\"工具\",\"美食\"]\n\nexistingCategories: [\"开发：前端\"]\n\npresetTags: [\"阅读\",\"工具\",\"开发\"]\n\npageContent: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。\n\n只输出一个适合保存的页面标题，单独一行。",
+      "rawText": "React 组件状态管理实践",
+      "toolCalls": [],
+      "usage": {
+        "inputTokens": 224,
+        "inputTokenDetails": {
+          "noCacheTokens": 221,
+          "cacheReadTokens": 3
+        },
+        "outputTokens": 7,
+        "outputTokenDetails": {
+          "textTokens": 7,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 231,
+        "reasoningTokens": 0,
+        "cachedInputTokens": 3
+      },
+      "durationMs": 135
+    },
+    {
+      "case": "zh-existing-category-colon",
+      "field": "summary",
+      "retry": false,
+      "startedAt": "2026-11-10T14:19:57.673Z",
+      "outputSchema": null,
+      "temperature": 0.2,
+      "systemPrompt": "你是书签分析助手。只根据页面内容回答当前问题，不要编造，不要输出 JSON、Markdown、字段名或解释。",
+      "prompt": "language: zh\n\nurl: https://example.com/react-state\n\ntitle: React 组件状态管理实践\n\nexcerpt: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和\n\nmetadata: {}\n\nexistingTags: [\"TypeScript\",\"编程\",\"工具\",\"美食\"]\n\nexistingCategories: [\"开发：前端\"]\n\npresetTags: [\"阅读\",\"工具\",\"开发\"]\n\npageContent: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。\n\n只输出这个页面的摘要，用一至三句话。",
+      "rawText": "本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。",
+      "toolCalls": [],
+      "usage": {
+        "inputTokens": 225,
+        "inputTokenDetails": {
+          "noCacheTokens": 16,
+          "cacheReadTokens": 209
+        },
+        "outputTokens": 61,
+        "outputTokenDetails": {
+          "textTokens": 61,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 286,
+        "reasoningTokens": 0,
+        "cachedInputTokens": 209
+      },
+      "durationMs": 275
+    },
+    {
+      "case": "zh-existing-category-colon",
+      "field": "category",
+      "retry": false,
+      "startedAt": "2026-11-10T14:19:57.949Z",
+      "outputSchema": null,
+      "temperature": 0.2,
+      "systemPrompt": "你是书签分析助手。只根据页面内容回答当前问题，不要编造，不要输出 JSON、Markdown、字段名或解释。",
+      "prompt": "language: zh\n\nurl: https://example.com/react-state\n\ntitle: React 组件状态管理实践\n\nexcerpt: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和\n\nmetadata: {}\n\nexistingTags: [\"TypeScript\",\"编程\",\"工具\",\"美食\"]\n\nexistingCategories: [\"开发：前端\"]\n\npresetTags: [\"阅读\",\"工具\",\"开发\"]\n\npageContent: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。\n\n只输出一个最合适的分类名称，优先使用已有分类。层级分类用“ > ”分隔，单独一行。",
+      "rawText": "开发：前端",
+      "toolCalls": [],
+      "usage": {
+        "inputTokens": 237,
+        "inputTokenDetails": {
+          "noCacheTokens": 28,
+          "cacheReadTokens": 209
+        },
+        "outputTokens": 4,
+        "outputTokenDetails": {
+          "textTokens": 4,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 241,
+        "reasoningTokens": 0,
+        "cachedInputTokens": 209
+      },
+      "durationMs": 34
+    },
+    {
+      "case": "zh-existing-category-colon",
+      "field": "category",
+      "retry": true,
+      "startedAt": "2026-11-10T14:19:57.983Z",
+      "outputSchema": null,
+      "temperature": 0.2,
+      "systemPrompt": "你是书签分析助手。只根据页面内容回答当前问题，不要编造，不要输出 JSON、Markdown、字段名或解释。",
+      "prompt": "language: zh\n\nurl: https://example.com/react-state\n\ntitle: React 组件状态管理实践\n\nexcerpt: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和\n\nmetadata: {}\n\nexistingTags: [\"TypeScript\",\"编程\",\"工具\",\"美食\"]\n\nexistingCategories: [\"开发：前端\"]\n\npresetTags: [\"阅读\",\"工具\",\"开发\"]\n\npageContent: 本文介绍前端开发中 React 组件的状态管理。使用 useState 保存本地状态，通过 props 在组件之间传递数据，在复杂页面中使用 Context 共享状态。文章给出了表单输入、购物车数量和列表筛选等例子，适合已经掌握 JavaScript 的前端开发者阅读。\n\n只输出一个最合适的分类名称，优先使用已有分类。层级分类用“ > ”分隔，单独一行。\n\n上次输出的格式无效。请严格按本字段要求回答。",
+      "rawText": "开发：前端",
+      "toolCalls": [],
+      "usage": {
+        "inputTokens": 251,
+        "inputTokenDetails": {
+          "noCacheTokens": 20,
+          "cacheReadTokens": 231
+        },
+        "outputTokens": 4,
+        "outputTokenDetails": {
+          "textTokens": 4,
+          "reasoningTokens": 0
+        },
+        "totalTokens": 255,
+        "reasoningTokens": 0,
+        "cachedInputTokens": 231
+      },
+      "durationMs": 32
+    },
+    {
+      "case": "zh-existing-tags-colon",
+      "field": "tags",
+      "retry": false,
+      "startedAt": "2026-11-10T14:19:58.015Z",
+      "outputSchema": null,
+      "temperature": 0.2,
+      "systemPrompt": "你是书签分析助手。只根据页面内容回答当前问题，不要编造，不要输出 JSON、Markdown、字段名或解释。",
+      "prompt": "language: zh\n\nurl: https://example.com/http-cache\n\ntitle: HTTP 缓存基础\n\nexcerpt: 本文介绍 HTTP 缓存。浏览器通过 Cache-Control 和 Expires 判断缓存是否仍然有效，使用 ETag 和 Last-Modified 进行协商缓存。合理配置缓存可以减少重复下载，\n\nmetadata: {}\n\nexistingTags: [\"HTTP：缓存\",\"Web：性能\"]\n\nexistingCategories: []\n\npresetTags: [\"阅读\",\"工具\",\"开发\"]\n\npageContent: 本文介绍 HTTP 缓存。浏览器通过 Cache-Control 和 Expires 判断缓存是否仍然有效，使用 ETag 和 Last-Modified 进行协商缓存。合理配置缓存可以减少重复下载，改善网页加载性能。\n\n只输出一至五个简短且不重复的标签，每行一个。优先使用合适的已有或预设标签。",
+      "error": {
+        "name": "TimeoutError",
+        "message": "The operation was aborted due to timeout"
+      },
+      "durationMs": 30004
+    }
+  ],
+  "cases": [
+    {
+      "id": "zh-existing-category-colon",
+      "startedAt": "2026-11-10T14:19:57.536Z",
+      "status": "failed",
+      "error": {
+        "name": "Error",
+        "message": "分类生成失败，请重试或更换模型。"
+      },
+      "durationMs": 479,
+      "requestCount": 4
+    },
+    {
+      "id": "zh-existing-tags-colon",
+      "startedAt": "2026-11-10T14:19:58.015Z",
+      "status": "failed",
+      "error": {
+        "name": "TimeoutError",
+        "message": "The operation was aborted due to timeout"
+      },
+      "durationMs": 30005,
+      "requestCount": 1
+    }
+  ],
+  "scope": "Real factory + SDK + Ollama + service; browser storage and unused category writes mocked. No production code changed.",
+  "connection": {
+    "success": true,
+    "message": "连接成功"
+  },
+  "finishedAt": "2026-11-10T14:20:28.020Z",
+  "summary": {
+    "success": 0,
+    "failed": 2,
+    "requestCount": 6,
+    "schemaRequests": 0
+  }
+}

@@ -1,0 +1,137 @@
+[
+  {
+    "case": "zh-existing-category-colon",
+    "variant": "short-comma",
+    "text": "状态管理, React, 组件",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 116,
+      "prompt_tokens_details": {
+        "cached_tokens": 3
+      },
+      "completion_tokens": 8,
+      "total_tokens": 124
+    },
+    "durationMs": 187
+  },
+  {
+    "case": "zh-existing-category-colon",
+    "variant": "short-array",
+    "text": "{\"关键词数组\": [\"React\", \"组件\", \"状态管理\", \"Context\", \"Context\", \"状态\", \"传递\", \"数据\", \"页面\", \"开发\", \"前端\", \"JavaScript\"]}",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 116,
+      "prompt_tokens_details": {
+        "cached_tokens": 12
+      },
+      "completion_tokens": 42,
+      "total_tokens": 158
+    },
+    "durationMs": 172
+  },
+  {
+    "case": "zh-existing-category-colon",
+    "variant": "fixed-comma",
+    "text": "状态管理, React, 组件",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 136,
+      "prompt_tokens_details": {
+        "cached_tokens": 3
+      },
+      "completion_tokens": 8,
+      "total_tokens": 144
+    },
+    "durationMs": 54
+  },
+  {
+    "case": "zh-existing-tags-colon",
+    "variant": "short-comma",
+    "text": "HTTP 缓存",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 104,
+      "prompt_tokens_details": {
+        "cached_tokens": 3
+      },
+      "completion_tokens": 5,
+      "total_tokens": 109
+    },
+    "durationMs": 68
+  },
+  {
+    "case": "zh-existing-tags-colon",
+    "variant": "short-array",
+    "text": "{\"关键词\":[\"HTTP\",\"缓存\",\"浏览器\"]}",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 104,
+      "prompt_tokens_details": {
+        "cached_tokens": 12
+      },
+      "completion_tokens": 11,
+      "total_tokens": 115
+    },
+    "durationMs": 66
+  },
+  {
+    "case": "zh-existing-tags-colon",
+    "variant": "fixed-comma",
+    "text": "HTTP 缓存",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 124,
+      "prompt_tokens_details": {
+        "cached_tokens": 41
+      },
+      "completion_tokens": 5,
+      "total_tokens": 129
+    },
+    "durationMs": 41
+  },
+  {
+    "case": "en-git-guide",
+    "variant": "short-comma",
+    "text": "Git, branching, features",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 126,
+      "prompt_tokens_details": {
+        "cached_tokens": 30
+      },
+      "completion_tokens": 6,
+      "total_tokens": 132
+    },
+    "durationMs": 44
+  },
+  {
+    "case": "en-git-guide",
+    "variant": "short-array",
+    "text": "{\"keywords\":[\"Git\",\"branching\",\"features\",\"feature\",\"branch\",\"pullrequest\",\"review\",\"test\",\"merge\"]}",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 126,
+      "prompt_tokens_details": {
+        "cached_tokens": 35
+      },
+      "completion_tokens": 24,
+      "total_tokens": 150
+    },
+    "durationMs": 126
+  },
+  {
+    "case": "en-git-guide",
+    "variant": "fixed-comma",
+    "text": "Git, branching, features",
+    "finishReason": "stop",
+    "usage": {
+      "prompt_tokens": 146,
+      "prompt_tokens_details": {
+        "cached_tokens": 41
+      },
+      "completion_tokens": 6,
+      "total_tokens": 152
+    },
+    "durationMs": 49
+  }
+]
