@@ -32,6 +32,7 @@ import { saveUndoRecord } from "@/lib/services/tab-undo-records";
 import { tabUndoService } from "@/lib/services/tab-undo-service";
 import { queueBookmarkEmbeddings } from "@/lib/embedding/queue-bookmark-embeddings";
 import { embeddingClient, embeddingQueue } from "@/lib/embedding";
+import { BookmarkPinyinSearch } from "@/lib/search/bookmark-pinyin-search";
 import { semanticRetriever } from "@/lib/search/semantic-retriever";
 import {
   bookmarkAnalysisService,
@@ -69,6 +70,8 @@ import type {
 } from "@/lib/search/semantic-retriever";
 
 class BackgroundServiceImpl implements IBackgroundService {
+  private bookmarkPinyinSearch?: BookmarkPinyinSearch;
+
   async syncWebDAV() { return syncEngine.doSync(); }
   async clearRemoteWebDAVData() { return syncEngine.clearRemoteData(); }
   async inspectWebDAVLocks() { return syncEngine.inspectRemoteLocks(); }
@@ -211,6 +214,11 @@ class BackgroundServiceImpl implements IBackgroundService {
 
   async queueBookmarksEmbedding(bookmarkIds: string[]): Promise<void> {
     await queueBookmarkEmbeddings(bookmarkIds, { waitForCompletion: true });
+  }
+
+  async searchBookmarkPinyin(query: string) {
+    this.bookmarkPinyinSearch ??= new BookmarkPinyinSearch();
+    return this.bookmarkPinyinSearch.search(query);
   }
 
   async semanticSearch(

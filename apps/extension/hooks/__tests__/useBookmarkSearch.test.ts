@@ -21,6 +21,39 @@ function bookmark(
 }
 
 describe("mergeBookmarkSearchResults", () => {
+  it("merges literal, full spelling, initials, and semantic matches in order", () => {
+    const bookmarks = [
+      bookmark("initials", { title: "重庆", createdAt: 500 }),
+      bookmark("full-old", { title: "资料", createdAt: 100 }),
+      bookmark("full-new", { title: "其他资料", createdAt: 200 }),
+      bookmark("literal", { title: "CQ notes", createdAt: 10 }),
+      bookmark("semantic", {}),
+      bookmark("filtered-out", { categoryId: "other" }),
+    ];
+
+    const results = mergeBookmarkSearchResults({
+      bookmarks,
+      searchQuery: "CQ",
+      pinyinMatches: {
+        fullSpellingIds: ["full-old", "literal", "full-new", "filtered-out"],
+        initialIds: ["initials", "full-new"],
+      },
+      semanticBookmarkIds: ["semantic", "initials", "semantic", "filtered-out"],
+      selectedTags: [],
+      selectedCategory: "dev",
+      timeRange: { type: "all" },
+      customFilter: null,
+    });
+
+    expect(results.map(({ id }) => id)).toEqual([
+      "literal",
+      "full-new",
+      "full-old",
+      "initials",
+      "semantic",
+    ]);
+  });
+
   it("keeps all keyword matches first and appends thresholded semantic matches", () => {
     const bookmarks = [
       bookmark("keyword-new", {

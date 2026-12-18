@@ -4,10 +4,12 @@
  */
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { parseISODate } from '@hamhome/ui';
+import { normalizePinyinQuery, type BookmarkPinyinMatches } from '@/lib/search/bookmark-pinyin-query.utils';
 import type { LocalBookmark, LocalCategory, CustomFilter, FilterCondition } from '@/types';
 import { collectCategoryScopeIds } from '@/utils/category-tree.utils';
 
 const SEMANTIC_SEARCH_MIN_SCORE = 0.3;
+const PINYIN_SEARCH_DEBOUNCE_MS = 50;
 
 /**
  * 时间范围筛选类型
@@ -218,10 +220,7 @@ function applyCustomFilter(bookmark: LocalBookmark, filter: CustomFilter): boole
   return filter.conditions.every((condition) => applyFilterCondition(bookmark, condition));
 }
 
-function matchesSearchQuery(bookmark: LocalBookmark, query: string): boolean {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) return true;
-
+function matchesSearchQuery(bookmark: LocalBookmark, normalizedQuery: string): boolean {
   return (
     bookmark.title.toLowerCase().includes(normalizedQuery) ||
     bookmark.description.toLowerCase().includes(normalizedQuery) ||
@@ -285,6 +284,7 @@ interface MergeBookmarkSearchResultsOptions {
   bookmarks: LocalBookmark[];
   searchQuery: string;
   semanticBookmarkIds: string[];
+  pinyinMatches?: BookmarkPinyinMatches;
   selectedTags: string[];
   selectedCategory: string;
   timeRange: TimeRange;
@@ -299,6 +299,7 @@ export function mergeBookmarkSearchResults({
   bookmarks,
   searchQuery,
   semanticBookmarkIds,
+  pinyinMatches,
   selectedTags,
   selectedCategory,
   timeRange,
@@ -329,24 +330,44 @@ export function mergeBookmarkSearchResults({
     ),
   );
 
-  const normalizedQuery = searchQuery.trim();
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const newestFirst = (a: LocalBookmark, b: LocalBookmark) => b.createdAt - a.createdAt;
   if (!normalizedQuery) {
-    return baseFilteredBookmarks.sort((a, b) => b.createdAt - a.createdAt);
+    return baseFilteredBookmarks.sort(newestFirst);
   }
 
-  const keywordMatches = baseFilteredBookmarks
-    .filter((bookmark) => matchesSearchQuery(bookmark, normalizedQuery))
-    .sort((a, b) => b.createdAt - a.createdAt);
-  const keywordIds = new Set(keywordMatches.map((bookmark) => bookmark.id));
+  const fullSpellingIds = new Set(pinyinMatches?.fullSpellingIds);
+  const initialIds = new Set(pinyinMatches?.initialIds);
+  const literalMatches: LocalBookmark[] = [];
+  const fullSpellingMatches: LocalBookmark[] = [];
+  const initialMatches: LocalBookmark[] = [];
+  for (const bookmark of baseFilteredBookmarks) {
+    if (matchesSearchQuery(bookmark, normalizedQuery)) {
+      literalMatches.push(bookmark);
+    } else if (fullSpellingIds.has(bookmark.id)) {
+      fullSpellingMatches.push(bookmark);
+    } else if (initialIds.has(bookmark.id)) {
+      initialMatches.push(bookmark);
+    }
+  }
+
+  const results = [literalMatches, fullSpellingMatches, initialMatches]
+    .flatMap((matches) => matches.sort(newestFirst));
+  if (semanticBookmarkIds.length === 0) return results;
+
+  const seenIds = new Set(results.map((bookmark) => bookmark.id));
   const bookmarkById = new Map(
     baseFilteredBookmarks.map((bookmark) => [bookmark.id, bookmark]),
   );
-  const semanticMatches = semanticBookmarkIds
-    .filter((id) => !keywordIds.has(id))
-    .map((id) => bookmarkById.get(id))
-    .filter((bookmark): bookmark is LocalBookmark => Boolean(bookmark));
+  for (const id of semanticBookmarkIds) {
+    const bookmark = bookmarkById.get(id);
+    if (bookmark && !seenIds.has(id)) {
+      results.push(bookmark);
+      seenIds.add(id);
+    }
+  }
 
-  return [...keywordMatches, ...semanticMatches];
+  return results;
 }
 
 async function searchSemanticBookmarkIds(
@@ -399,6 +420,41 @@ export function useBookmarkSearch({
     initialState.contentType || 'all'
   );
   const [semanticBookmarkIds, setSemanticBookmarkIds] = useState<string[]>([]);
+  const [pinyinSearch, setPinyinSearch] = useState<{
+    query: string;
+    bookmarks: LocalBookmark[];
+    matches: BookmarkPinyinMatches;
+  }>();
+  const pinyinQuery = normalizePinyinQuery(searchQuery);
+  const pinyinMatches =
+    pinyinSearch?.query === pinyinQuery && pinyinSearch.bookmarks === bookmarks
+      ? pinyinSearch.matches
+      : undefined;
+
+  useEffect(() => {
+    if (!pinyinQuery || bookmarks.length === 0) {
+      setPinyinSearch(undefined);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const { getBackgroundService } = await import('@/lib/services/background-service-client');
+        const matches = await getBackgroundService().searchBookmarkPinyin(pinyinQuery);
+        if (!cancelled) {
+          setPinyinSearch({ query: pinyinQuery, bookmarks, matches });
+        }
+      } catch (error) {
+        console.warn('[useBookmarkSearch] Pinyin search failed', error);
+      }
+    }, PINYIN_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [bookmarks, pinyinQuery]);
 
   useEffect(() => {
     const query = searchQuery.trim();
@@ -436,6 +492,7 @@ export function useBookmarkSearch({
       bookmarks,
       searchQuery,
       semanticBookmarkIds,
+      pinyinMatches,
       selectedTags,
       selectedCategory,
       timeRange,
@@ -449,6 +506,7 @@ export function useBookmarkSearch({
     bookmarks,
     searchQuery,
     semanticBookmarkIds,
+    pinyinMatches,
     selectedTags,
     selectedCategory,
     timeRange,

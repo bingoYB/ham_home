@@ -1,6 +1,7 @@
 import type { ProxyServiceKey } from "@webext-core/proxy-service";
 import type { QueueProgress, QueueStatus } from "@/lib/embedding";
 import type { VectorStoreStats } from "@/lib/storage/vector-store";
+import type { BookmarkPinyinMatches } from "@/lib/search/bookmark-pinyin-query.utils";
 import type {
   SemanticSearchOptions,
   SemanticSearchResult,
@@ -85,6 +86,7 @@ export interface IBackgroundService {
   }>;
   queueBookmarkEmbedding(bookmarkId: string): Promise<void>;
   queueBookmarksEmbedding(bookmarkIds: string[]): Promise<void>;
+  searchBookmarkPinyin(query: string): Promise<BookmarkPinyinMatches>;
   semanticSearch(
     query: string,
     options?: SemanticSearchOptions,
