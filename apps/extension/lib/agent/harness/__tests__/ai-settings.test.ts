@@ -10,7 +10,7 @@ vi.stubGlobal("storage", {
   },
 });
 
-const { applyAIConfig, migrateAISettings, readAIStatus } = await import("../ai-settings");
+const { applyAIConfig, createAIStatusRefresher, migrateAISettings, readAIStatus } = await import("../ai-settings");
 
 /** The provider and model commands of a harness client, kept in memory. */
 function createClient(options: { failCredential?: boolean } = {}) {
@@ -186,5 +186,56 @@ describe("applyAIConfig and readAIStatus", () => {
     await applyAIConfig(client);
     expect(client.providers.list).not.toHaveBeenCalled();
     await expect(readAIStatus(client)).resolves.toEqual({ configured: false });
+  });
+});
+
+describe("createAIStatusRefresher", () => {
+  it("writes the newest status last when refreshes overlap", async () => {
+    const { client } = createClient();
+    await client.models.setDefault({ providerId: "openai", modelId: "gpt-4o" });
+    // The first read is held until the default model has changed again.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = client.models.getDefault.getMockImplementation()!;
+    let calls = 0;
+    let reading = 0;
+    let overlapped = false;
+    client.models.getDefault.mockImplementation(async () => {
+      const call = ++calls;
+      overlapped ||= reading > 0;
+      reading += 1;
+      const model = await read();
+      if (call === 1) await held;
+      reading -= 1;
+      return model;
+    });
+    const written: string[] = [];
+    const refresh = createAIStatusRefresher(client, async (status) => {
+      written.push(status.modelId ?? "none");
+    });
+
+    const first = refresh();
+    await client.models.setDefault({ providerId: "openai", modelId: "gpt-4.1" });
+    const second = refresh();
+    release();
+    await Promise.all([first, second]);
+
+    expect(overlapped).toBe(false);
+    expect(written.at(-1)).toBe("gpt-4.1");
+    expect(client.models.getDefault).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again after a failed read", async () => {
+    const { client } = createClient();
+    client.models.getDefault.mockRejectedValueOnce(new Error("HOST_GONE"));
+    const written: boolean[] = [];
+    const refresh = createAIStatusRefresher(client, async (status) => {
+      written.push(status.configured);
+    });
+
+    await expect(refresh()).rejects.toThrow("HOST_GONE");
+    await refresh();
+
+    expect(written).toEqual([false]);
   });
 });

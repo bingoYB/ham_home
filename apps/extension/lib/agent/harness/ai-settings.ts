@@ -136,3 +136,31 @@ export async function readAIStatus(client: SettingsClient): Promise<AIStatus> {
     !!provider && (provider.credential.configured || !providerNeedsKey(provider.id));
   return { configured, providerId: model.providerId, modelId: model.modelId, endpoint: provider?.baseUrl };
 }
+
+/**
+ * Keep the "AI configured" status in step with the harness. Reads never
+ * overlap: a refresh asked for during a read makes it read once more when it
+ * ends, so an older read is never written after a newer one. Callers that
+ * join a running refresh wait for that last read.
+ */
+export function createAIStatusRefresher(
+  client: SettingsClient,
+  write: (status: AIStatus) => Promise<void>,
+): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let stale = false;
+  return () => {
+    stale = true;
+    running ??= (async () => {
+      try {
+        while (stale) {
+          stale = false;
+          await write(await readAIStatus(client));
+        }
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  };
+}

@@ -21,7 +21,7 @@ import { suggestTabTriageTask } from "../services/tab-triage-agent-service";
 import { translateTextTask } from "../services/translation-service";
 import { createGlobalAgentTools } from "../tools/global-agent-tools";
 import { setBackgroundAgentClient } from "./agent-client";
-import { applyAIConfig, migrateAISettings, readAIStatus } from "./ai-settings";
+import { applyAIConfig, createAIStatusRefresher, migrateAISettings } from "./ai-settings";
 import { decideToolCall, describeApproval, TOOL_APPROVAL_TIMEOUT_MS } from "./approvals";
 import { toHostTool } from "./host-tools";
 import { buildAgentSystemPrompt } from "./system-prompt";
@@ -55,13 +55,6 @@ function createLanguageCache(): () => Language {
   return () => language;
 }
 
-async function refreshAIStatus(client: HarnessClient): Promise<void> {
-  try {
-    await setAIStatus(await readAIStatus(client));
-  } catch (error) {
-    logger.warn("Could not read the AI status", { error: String(error) });
-  }
-}
 
 /**
  * Bring the harness in line with ham_home's AI settings: move stored keys
@@ -69,6 +62,10 @@ async function refreshAIStatus(client: HarnessClient): Promise<void> {
  * "AI configured" flag that pages and content scripts read.
  */
 function connectAISettings(client: HarnessClient): void {
+  const refreshStatus = createAIStatusRefresher(client, setAIStatus);
+  const refreshAIStatus = () =>
+    refreshStatus().catch((error) => logger.warn("Could not read the AI status", { error: String(error) }));
+
   // Startup first, then each synced change in the order it was written, so
   // the last write wins.
   let applying: Promise<void> = (async () => {
@@ -85,18 +82,18 @@ function connectAISettings(client: HarnessClient): void {
     } catch (error) {
       logger.warn("Could not apply the AI config", { error: String(error) });
     }
-    await refreshAIStatus(client);
+    await refreshAIStatus();
   })().catch((error) => logger.warn("Could not read the AI status", { error: String(error) }));
 
   storage.watch<AIConfig>("sync:aiConfig", (config) => {
     applying = applying
       .then(() => applyAIConfig(client, config))
       .catch((error) => logger.warn("Could not apply the AI config", { error: String(error) }))
-      .then(() => refreshAIStatus(client));
+      .then(refreshAIStatus);
   });
 
   client.subscribe((event) => {
-    if (event.kind === "providers.changed") void refreshAIStatus(client);
+    if (event.kind === "providers.changed") void refreshAIStatus();
   });
 }
 
