@@ -36,7 +36,7 @@ test("small model mode persists and fills a bookmark from separate text response
     toggle = page.getByRole("switch", { name: /小模型兼容模式|Small model compatibility mode/ });
     await expect(toggle).toBeChecked();
     await page.getByRole("button", { name: /测试连接|Test Connection/ }).first().click();
-    await expect(page.getByText(/^(连接成功|Connection successful)$/)).toBeVisible();
+    await expect(page.getByText(/^(连接成功|Connected)/)).toBeVisible();
 
     const popup = await openControlledPopupPage(context, extensionId, {
       tabId: 9941,

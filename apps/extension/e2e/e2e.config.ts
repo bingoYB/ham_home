@@ -21,7 +21,11 @@ const SUPPORTED_PROVIDERS: AIConfig["provider"][] = [
 const embeddingDimensions = readOptionalNumberEnv("E2E_EMBEDDING_DIMENSIONS");
 
 export interface E2EExtensionConfig {
-  aiConfig: AIConfig;
+  /**
+   * The key rides along in synced storage the way older versions stored it;
+   * the background moves it into the agent harness vault and strips it.
+   */
+  aiConfig: AIConfig & { apiKey?: string };
   embeddingConfig: EmbeddingConfig;
 }
 

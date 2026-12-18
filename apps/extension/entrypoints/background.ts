@@ -4,6 +4,7 @@
  */
 import { browser, type Browser } from "wxt/browser";
 import { registerBackgroundService } from "@/lib/services/background-service-server";
+import { startAgentHost } from "@/lib/agent/harness/host";
 import { configStorage } from "@/lib/storage";
 import { bookmarkStorage, registerBookmarkStorageService } from "@/lib/storage/bookmark-storage";
 import { SyncScheduler } from "@/lib/sync/sync-scheduler";
@@ -479,6 +480,10 @@ export default defineBackground(() => {
   // 注册 proxy service（必须在最顶部同步执行）
   registerBookmarkStorageService();
   registerBackgroundService();
+
+  // AI agent host (pi-web-harness): must start synchronously so a page's port
+  // or a content-script client can wake the worker.
+  startAgentHost();
 
   // Tab lifecycle: activity, auto archive, tab budget, read later expiry (listeners must register synchronously)
   registerTabLifecycleBackground();

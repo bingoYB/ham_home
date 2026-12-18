@@ -110,7 +110,8 @@ export type AIProvider =
  */
 export interface AIConfig {
   provider: AIProvider;
-  apiKey?: string;
+  // API keys are not part of AIConfig: they live in the agent harness vault on
+  // this device only (see lib/agent/harness/ai-settings.ts).
   baseUrl?: string; // 自定义端点
   model?: string;
   temperature?: number;

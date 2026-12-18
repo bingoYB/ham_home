@@ -1,0 +1,38 @@
+/*
+ * Tailwind for what HamHome draws inside the chat (slots and renderers).
+ * The chat puts each piece in a shadow root of its own that holds only the
+ * sheets passed in `styles`, so the page's style.css does not reach it.
+ * Only the agent components are scanned, which keeps this string small.
+ * Colour variables (--background, --primary, ...) are inherited from the page
+ * or the content UI, so `dark:` variants are not used here: they cannot see
+ * the `.dark` class across the shadow boundary, while the variables follow it.
+ */
+@import "tailwindcss" source(none);
+@source "./";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  :host {
+    display: block;
+  }
+
+  * {
+    border-color: var(--border);
+  }
+}

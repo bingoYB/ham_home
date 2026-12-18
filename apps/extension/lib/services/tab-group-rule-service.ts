@@ -1,4 +1,5 @@
-import type { AgentCommand, JsonSchema } from "@hamhome/agent";
+import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { JsonSchema } from "@/lib/agent/tools/tool-types";
 import { z } from "zod";
 import type {
   TabGroupAICacheEntry,
@@ -7,7 +8,8 @@ import type {
   TabGroupRuleColor,
   TabGroupRuleMatchResult,
 } from "@/types";
-import { createExtensionAgent } from "@/lib/agent/factory";
+import { readAIPreferences } from "@/lib/agent/ai-preferences";
+import { runAgentTask } from "@/lib/agent/harness/run-task";
 import { containsPrivateContent } from "@/lib/privacy/privacy-detector";
 import { tabGroupRulesStorage } from "@/lib/storage/tab-group-rules-storage";
 
@@ -623,15 +625,20 @@ const AI_SYSTEM_PROMPT_EN = [
   "Length requirement: groupTitle must be no more than 5 Chinese characters or 2 English words.",
 ].join("\n");
 
-const suggestTabGroupCommand: AgentCommand<
+/** Harness task: a native tab group title for one tab. */
+export const suggestTabGroupTask: TaskDefinition<
   Parameters<typeof buildAITabGroupPrompt>[0],
   AITabGroupSuggestion
 > = {
   name: "suggestTabGroup",
   description: "Suggest a native browser tab group title.",
   outputSchema: aiTabGroupSuggestionOutputSchema,
-  maxIterations: 1,
-  prompt: buildAITabGroupPrompt,
+  prepare: (input) => ({
+    systemPrompt: input.language === "zh" ? AI_SYSTEM_PROMPT_ZH : AI_SYSTEM_PROMPT_EN,
+    prompt: buildAITabGroupPrompt(input),
+    temperature: 0.1,
+    retries: 1,
+  }),
 };
 
 async function suggestAITabGroup(input: {
@@ -642,19 +649,12 @@ async function suggestAITabGroup(input: {
   windowContext: WindowGroupingContext;
   customInstructions?: string;
 }): Promise<AITabGroupDecision> {
-  const { agent, config } = await createExtensionAgent();
-  const language = config.language === "zh" ? "zh" : "en";
+  const preferences = await readAIPreferences();
+  const language = preferences.language === "zh" ? "zh" : "en";
 
-  const result = await agent.commands.run(
-    suggestTabGroupCommand,
-    { ...input, language },
-    {
-      systemPrompt: language === "zh" ? AI_SYSTEM_PROMPT_ZH : AI_SYSTEM_PROMPT_EN,
-      temperature: 0.1,
-    },
-  );
+  const output = await runAgentTask(suggestTabGroupTask, { ...input, language });
 
-  return normalizeAITabGroupSuggestion(aiTabGroupSuggestionSchema.parse(result.output));
+  return normalizeAITabGroupSuggestion(aiTabGroupSuggestionSchema.parse(output));
 }
 
 class TabGroupRuleService {

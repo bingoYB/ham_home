@@ -1,0 +1,137 @@
+import {
+  startExtensionHost,
+  type ExtensionHost,
+} from "@pi-web/adapter-webextension/background";
+import type { HarnessClient } from "@pi-web/client";
+import { createProviderRegistry } from "@pi-web/model-pi-ai";
+import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
+import { azureOpenAI } from "@pi-web/model-pi-ai/azure-openai";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { openAIResponses } from "@pi-web/model-pi-ai/openai-responses";
+import type { TaskDefinition } from "@pi-web/runtime-host";
+import { createLogger } from "@hamhome/utils";
+import { configStorage } from "@/lib/storage";
+import { suggestTabGroupTask } from "@/lib/services/tab-group-rule-service";
+import type { AIConfig, Language } from "@/types";
+import { setAIStatus } from "../ai-status";
+import { analyzeBookmarkFieldTask, analyzeBookmarkTask } from "../services/bookmark-analysis-tasks";
+import { generateCategoriesTask } from "../services/category-generation-service";
+import { analyzeHighlightClipTask, analyzeImageClipTask } from "../services/clip-analysis-service";
+import { suggestTabTriageTask } from "../services/tab-triage-agent-service";
+import { translateTextTask } from "../services/translation-service";
+import { createGlobalAgentTools } from "../tools/global-agent-tools";
+import { setBackgroundAgentClient } from "./agent-client";
+import { applyAIConfig, migrateAISettings, readAIStatus } from "./ai-settings";
+import { decideToolCall, describeApproval, TOOL_APPROVAL_TIMEOUT_MS } from "./approvals";
+import { toHostTool } from "./host-tools";
+import { buildAgentSystemPrompt } from "./system-prompt";
+
+const logger = createLogger({ namespace: "AgentHarnessHost" });
+
+/** The harness database: sessions, provider profiles and the key vault. */
+export const AGENT_DATABASE_NAME = "hamhome-agent";
+
+/** Every single-purpose model call the extension makes. */
+export const AGENT_TASKS = [
+  analyzeBookmarkTask,
+  analyzeBookmarkFieldTask,
+  analyzeImageClipTask,
+  analyzeHighlightClipTask,
+  translateTextTask,
+  generateCategoriesTask,
+  suggestTabTriageTask,
+  suggestTabGroupTask,
+] as TaskDefinition[];
+
+/** The UI language, kept in memory so tool labels can be read synchronously. */
+function createLanguageCache(): () => Language {
+  let language: Language = "zh";
+  void configStorage.getSettings().then((settings) => {
+    language = settings.language || language;
+  });
+  storage.watch<{ language?: Language }>("sync:settings", (settings) => {
+    if (settings?.language) language = settings.language;
+  });
+  return () => language;
+}
+
+async function refreshAIStatus(client: HarnessClient): Promise<void> {
+  try {
+    await setAIStatus(await readAIStatus(client));
+  } catch (error) {
+    logger.warn("Could not read the AI status", { error: String(error) });
+  }
+}
+
+/**
+ * Bring the harness in line with ham_home's AI settings: move stored keys
+ * into the vault once, follow the synced config from now on, and keep the
+ * "AI configured" flag that pages and content scripts read.
+ */
+function connectAISettings(client: HarnessClient): void {
+  // Startup first, then each synced change in the order it was written, so
+  // the last write wins.
+  let applying: Promise<void> = (async () => {
+    try {
+      await migrateAISettings(client);
+    } catch (error) {
+      // The message never carries a key: it comes from the harness or storage.
+      logger.error("Moving AI settings to the harness failed; it runs again at next start", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    try {
+      await applyAIConfig(client);
+    } catch (error) {
+      logger.warn("Could not apply the AI config", { error: String(error) });
+    }
+    await refreshAIStatus(client);
+  })().catch((error) => logger.warn("Could not read the AI status", { error: String(error) }));
+
+  storage.watch<AIConfig>("sync:aiConfig", (config) => {
+    applying = applying
+      .then(() => applyAIConfig(client, config))
+      .catch((error) => logger.warn("Could not apply the AI config", { error: String(error) }))
+      .then(() => refreshAIStatus(client));
+  });
+
+  client.subscribe((event) => {
+    if (event.kind === "providers.changed") void refreshAIStatus(client);
+  });
+}
+
+/**
+ * Start the agent host in the background. Call it synchronously at the top
+ * level of the background script, so the browser can wake it for a port.
+ *
+ * Example:
+ * ```ts
+ * // entrypoints/background.ts
+ * startAgentHost();
+ * ```
+ */
+export function startAgentHost(): ExtensionHost {
+  const language = createLanguageCache();
+  const host = startExtensionHost({
+    databaseName: AGENT_DATABASE_NAME,
+    models: createProviderRegistry({
+      // A service worker cannot load code on demand: every kind listed is in its bundle.
+      kinds: [openAICompatible, anthropicCompatible, openAIResponses, azureOpenAI],
+    }),
+    tools: createGlobalAgentTools().map((tool) => toHostTool(tool, language)),
+    tasks: AGENT_TASKS,
+    toolPolicy: decideToolCall,
+    approvalPrompt: (call) => describeApproval(call, language()),
+    approvalTimeoutMs: TOOL_APPROVAL_TIMEOUT_MS,
+    systemPrompt: () => buildAgentSystemPrompt(language()),
+    temperature: 0.2,
+    maxTurns: 10,
+    // The in-page bookmark panel shows the chat. Content clients keep the
+    // default refusals: providers, keys and the default model stay with the
+    // extension's own pages.
+    contentClients: true,
+  });
+  setBackgroundAgentClient(host.client);
+  connectAISettings(host.client);
+  return host;
+}

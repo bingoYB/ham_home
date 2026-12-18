@@ -4,7 +4,8 @@
  * what comes back. Runs in extension pages; applying goes through the background.
  */
 import pLimit from "p-limit";
-import { isAgentConfigured, resolveAgentConfig } from "@/lib/agent/factory";
+import { readAIPreferences } from "@/lib/agent/ai-preferences";
+import { isAIConfigured } from "@/lib/agent/ai-status";
 import { tabTriageAgentService } from "@/lib/agent/services/tab-triage-agent-service";
 import { containsPrivateContent } from "@/lib/privacy/privacy-detector";
 import { bookmarkStorage } from "@/lib/storage/bookmark-storage";
@@ -52,14 +53,13 @@ async function findPrivateTabIds(tabs: readonly OpenTabInfo[]): Promise<Set<numb
 
 class TabTriageService {
   async isAvailable(): Promise<boolean> {
-    const config = await resolveAgentConfig();
-    return isAgentConfigured(config.rawConfig);
+    return isAIConfigured();
   }
 
   async suggest(snapshot: OpenTabsSnapshot): Promise<TabTriageResult> {
     const now = Date.now();
-    const config = await resolveAgentConfig();
-    if (!isAgentConfigured(config.rawConfig)) throw new TabTriageError("not-configured");
+    if (!(await isAIConfigured())) throw new TabTriageError("not-configured");
+    const { language } = await readAIPreferences();
 
     const [privateTabIds, categories, workspaces, cache] = await Promise.all([
       findPrivateTabIds(snapshot.tabs),
@@ -74,7 +74,7 @@ class TabTriageService {
       partition.aiTabs,
       cache,
       now,
-      config.language,
+      language,
       categoryOptions,
     );
     const workspaceNames = workspaces
@@ -115,7 +115,7 @@ class TabTriageService {
       );
     }
     await tabTriageCacheStorage
-      .merge(toCacheEntries(fresh, partition.aiTabs, now, config.language), now)
+      .merge(toCacheEntries(fresh, partition.aiTabs, now, language), now)
       .catch(() => undefined);
 
     return {

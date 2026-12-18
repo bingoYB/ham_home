@@ -28,8 +28,8 @@
 |------|---------|------|
 | Node.js | >= 18.0.0（发布推荐 22） | Node 24+ 下 `wxt submit` 上传异常，发布脚本会直接拒绝运行，见 [8.2](#82-一键发布) |
 | pnpm | 9.x | 项目强制 `packageManager: pnpm@9.0.0` |
-| Chrome / Edge | 最新稳定版 | 用于加载未打包扩展调试 |
-| Firefox | >= 109.0 | 扩展最低支持版本 |
+| Chrome / Edge | >= 116（调试用最新稳定版） | Agent 运行时（pi-web-harness）需要 `AbortSignal.any` |
+| Firefox | >= 128.0 | 扩展最低支持版本（同上原因，128 为 ESR 线） |
 
 ---
 
@@ -80,6 +80,24 @@ pnpm install
 Turborepo + pnpm workspace 会自动安装所有子包依赖，包括 `packages/*` 中的共享库。
 
 > **注意：** 不要在 `apps/extension/` 内单独执行 `pnpm install`，会破坏 workspace 软链。
+
+### pi-web-harness 依赖（Agent 与 AI 任务）
+
+扩展的 Agent 对话和一次性 AI 任务运行在 pi-web-harness 上（`@pi-web/runtime-host`、`@pi-web/adapter-webextension`、
+`@pi-web/client`、`@pi-web/model-pi-ai`、`@pi-web/protocol`、`@pi-web/ui-react`）。这些包**尚未发布到 npm**，
+`apps/extension/package.json` 目前以 `link:` 指向本机的 pi-web-harness 检出目录，`pnpm-lock.yaml` 里记录的是相对路径。
+因此：
+
+1. 本地构建前需要先在 pi-web-harness 仓库构建一次产物：
+
+   ```bash
+   cd <pi-web-harness 检出目录>
+   pnpm install
+   pnpm build:packages
+   ```
+
+2. **CI 和发布构建目前无法直接安装这些依赖**：需要先发布这些包（或改用 git 依赖、vendored tarball 等其他方式），
+   再把 `link:` 改为正式版本号。由维护者决定采用哪种方式。
 
 ---
 
@@ -197,7 +215,7 @@ hamhome-{version}-sources.zip    # Firefox 审核要求的源码包
 | `tabGroups` 权限 | ✅ | ✅ | ❌（已条件排除） |
 | `favicon` API | ✅ | ✅ | ❌（安全回退） |
 | `gecko` 配置 | — | — | ✅（`hamhome@example.com`） |
-| 最低版本 | 最新 | 最新 | 109.0 |
+| 最低版本 | 116 | 116 | 128.0 |
 
 ### Manifest 关键配置（`wxt.config.ts`）
 
@@ -377,8 +395,9 @@ Cannot resolve '@hamhome/ui'
 
 ```bash
 pnpm --filter @hamhome/ui build
-pnpm --filter @hamhome/agent build
 ```
+
+若报 `Cannot resolve '@pi-web/...'`，说明 pi-web-harness 的包未构建或 `link:` 路径不存在，见「3. 依赖安装」中的 pi-web-harness 依赖说明。
 
 ---
 

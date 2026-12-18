@@ -16,6 +16,9 @@ export default defineConfig({
         "@": path.resolve(__dirname, "./"), // 指向本项目根目录 apps/extension/
         "@ui": path.resolve(__dirname, "../../packages/ui/src"), // 指向 MonoRepo 中共享的 UI 组件库
       },
+      // The pi-web packages are linked from outside this workspace; without this they
+      // would resolve React from their own node_modules and render with a second copy.
+      dedupe: ["react", "react-dom"],
     },
     esbuild: {
       // 在生产环境构建时，自动移除所有的 console.log 和 debugger 语句，减小打包体积并保护隐私
@@ -55,6 +58,8 @@ export default defineConfig({
     default_locale: "zh_CN",
     // 扩展的版本号
     version: "1.4.7",
+    // The agent runtime (pi-web-harness) needs AbortSignal.any and module service workers
+    ...(browser !== "firefox" && { minimum_chrome_version: "116" }),
 
     // 声明扩展所需要的浏览器 API 权限
     // 下面的注释同时对应 Chrome Web Store 提交时可填写的权限用途说明
@@ -144,7 +149,8 @@ export default defineConfig({
       browser_specific_settings: {
         gecko: {
           id: "hamhome@example.com", // 必须提供的 Firefox 扩展唯一 ID 标识
-          strict_min_version: "109.0", // 指定能够运行该扩展的 Firefox 最低版本要求
+          // The agent runtime needs AbortSignal.any (Firefox 124); 128 is the ESR line
+          strict_min_version: "128.0",
           data_collection_permissions: {
             // 声明隐私权有关收集权限要求
             required: ["none"],

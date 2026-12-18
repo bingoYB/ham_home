@@ -7,27 +7,12 @@ import {
   getEmbeddingDimensionSpec,
   getEmbeddingModelKey,
   isEmbeddingSupported,
-  normalizeProviderBaseUrl,
   requiresApiKey,
-  resolveAgentProvider,
   resolveEmbeddingDimensions,
   withValidEmbeddingDimensions,
 } from "../provider-config";
 
 describe("provider-config", () => {
-  it("maps native providers to Browser Agent SDK providers", () => {
-    expect(resolveAgentProvider("openai")).toBe("openai");
-    expect(resolveAgentProvider("anthropic")).toBe("anthropic");
-    expect(resolveAgentProvider("deepseek")).toBe("deepseek");
-  });
-
-  it("maps OpenAI-compatible providers without keeping old runtime coupling", () => {
-    expect(resolveAgentProvider("moonshot")).toBe("openai-compatible");
-    expect(resolveAgentProvider("siliconflow")).toBe("openai-compatible");
-    expect(resolveAgentProvider("ollama")).toBe("openai-compatible");
-    expect(resolveAgentProvider("custom")).toBe("openai-compatible");
-  });
-
   it("exposes model, base url, api-key, and embedding defaults", () => {
     expect(getDefaultModel("openai")).toBe("gpt-4o-mini");
     expect(getDefaultBaseUrl("ollama")).toBe("http://localhost:11434/v1");
@@ -41,21 +26,6 @@ describe("provider-config", () => {
         dimensions: 512,
       }),
     ).toBe("openai:text-embedding-3-small:dim512");
-  });
-
-  it("normalizes base urls into the form the AI SDK providers expect", () => {
-    expect(getDefaultBaseUrl("anthropic")).toBe("https://api.anthropic.com/v1");
-    // Legacy configs stored the bare Anthropic host, which would hit /messages instead of /v1/messages.
-    expect(normalizeProviderBaseUrl("anthropic", "https://api.anthropic.com")).toBe(
-      "https://api.anthropic.com/v1",
-    );
-    expect(normalizeProviderBaseUrl("anthropic", "https://proxy.example.com/v1/")).toBe(
-      "https://proxy.example.com/v1",
-    );
-    expect(normalizeProviderBaseUrl("openai", " https://api.openai.com/v1/ ")).toBe(
-      "https://api.openai.com/v1",
-    );
-    expect(normalizeProviderBaseUrl("custom", "   ")).toBeUndefined();
   });
 
   it("knows which embedding models accept a custom vector size", () => {

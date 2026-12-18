@@ -12,6 +12,7 @@
 import { browser, type Browser } from "wxt/browser";
 import pLimit from "p-limit";
 import { getFavicon } from "@hamhome/utils";
+import { isAIConfigured } from "@/lib/agent/ai-status";
 import { isNonBookmarkableUrl } from "@/lib/privacy";
 import { containsPrivateContent } from "@/lib/privacy/privacy-detector";
 import { normalizeBookmarkUrl } from "@/lib/bookmarks/bookmark-dedup";
@@ -81,10 +82,6 @@ interface QueueOutcome {
   addedAt?: number;
   previous: ReadLaterEntry | null;
   failed: boolean;
-}
-
-function isAIConfigured(config: AIConfig): boolean {
-  return config.provider === "ollama" ? !!config.baseUrl : !!config.apiKey;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -721,8 +718,7 @@ class ReadLaterService {
   // ============ AI ============
 
   private async analyze(bookmark: LocalBookmark, content?: ExtractedTabContent): Promise<AnalysisResult | null> {
-    const aiConfig = await configStorage.getAIConfig();
-    if (!isAIConfigured(aiConfig)) return null;
+    if (!(await isAIConfigured())) return null;
     if (content?.isPrivate || (await containsPrivateContent(bookmark.url)).isPrivate) return null;
 
     const cached = await aiCacheStorage.getCachedAnalysis(bookmark.url);

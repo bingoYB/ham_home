@@ -6,7 +6,7 @@
  * approval. The agent can never turn on auto archive or making room automatically:
  * those switches only exist in the UI, where they record this device's consent.
  */
-import type { AgentTool } from "@hamhome/agent";
+import type { AgentToolDefinition as AgentTool } from "./tool-types";
 import {
   buildReadLaterItems,
   getEntryView,

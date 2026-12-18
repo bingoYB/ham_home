@@ -1,4 +1,4 @@
-import type { AgentTool } from "@hamhome/agent";
+import type { AgentToolDefinition as AgentTool } from "./tool-types";
 import { bookmarkStorage } from "@/lib/storage";
 import { readLaterStorage } from "@/lib/storage/read-later-storage";
 import type {

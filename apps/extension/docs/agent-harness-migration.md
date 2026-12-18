@@ -1,0 +1,128 @@
+# AI 助手迁移到 pi-web-harness
+
+本文记录 HamHome 扩展的 AI 能力从自带的 `@hamhome/agent`（基于 Vercel AI SDK）迁到
+pi-web-harness（`@pi-web/*`，基于 pi-agent-core 与 pi-ai）的方案、数据迁移和已知限制。
+用户能做的事和能看到的东西保持不变，只换底层引擎。
+
+## 1. 目标形态
+
+| 部分 | 迁移前 | 迁移后 |
+| --- | --- | --- |
+| 全局助手（多轮对话 + 工具） | `GlobalAgentService` 在 background，UI 每 300ms 轮询进度 | `startExtensionHost` 在 background 运行 agent，页面和网页内面板通过端口订阅事件 |
+| 一次性命令（书签分析、剪藏、翻译、分类生成、标签页整理、分组建议） | `createExtensionAgent()` + `agent.commands.run` | 在 host 注册的 `defineTask`，调用方用 `client.tasks.run` |
+| 模型配置 | `sync:aiConfig`（API Key 明文同步）+ `local:aiProviderConnections` | harness 的 provider 注册表；Key 加密存在本机 vault，不再同步 |
+| 对话记录 | IndexedDB `hamhome-global-agent` | harness 数据库 `hamhome-agent`（会话、消息、运行状态） |
+| 语义搜索 / Embedding | `@hamhome/agent` 的 `createEmbeddingClient`（AI SDK） | 留在 HamHome，改为自己的 fetch 客户端（不依赖 AI SDK） |
+
+## 2. 步骤
+
+1. 依赖：`apps/extension` 以 `link:` 引用本机 `pi-web-harness/packages/*`
+   （adapter-webextension、runtime-host、client、model-pi-ai、ui-react、protocol）。
+   Vite 对 `react`/`react-dom` 去重，保证只有一个 React。
+2. background：`lib/agent/host/` 组装 `startExtensionHost`：
+   - provider 注册表：`openai-compatible`、`anthropic-compatible`、`openai-responses`、`azure-openai` 四种 kind；
+   - 36 个工具改为 `HostTool`，`label` 随语言切换；
+   - `toolPolicy`：`riskLevel: "high"` 的工具 `ask`，单条“更新稍后读”例外放行；
+   - `approvalPrompt`：沿用原来的可读描述（标题、目标、后果、是否破坏性）；
+   - `approvalTimeoutMs: 120_000`、`maxTurns: 10`、`temperature: 0.2`、按语言生成的 `systemPrompt`、默认 compaction；
+   - `contentClients: true`（保留默认拒绝列表：网页内不能改 provider、Key、默认模型），A2UI 不开启；
+   - 一次性命令全部注册为 task。
+3. 一次性命令：`lib/agent/services/*` 保留业务逻辑（缓存、分类匹配、结果规整），只把模型调用换成
+   `client.tasks.run`。background 内用 host 自带的 client，扩展页面用 `connectExtensionClient()`，
+   content script 仍经 background RPC。
+   - 整页分析：`outputSchema`；小模型模式下逐字段请求，用 `parse` + `retries: 1` + `retryPrompt` + `maxTokens`；
+   - 小模型模式下带 schema 的任务用 `outputMode: "text"`（schema 进系统提示，再解析文本）；
+   - 图片剪藏：图片作为 task prompt 的 image part 发送。
+4. 模型设置页：保留 HamHome 自己的“设置 → AI”页面（预设 provider、Key、Base URL、模型、测试、拉取模型列表），
+   背后改为 `client.providers.*` / `client.models.*`。Key 输入框只写不读，并明确提示“Key 只保存在本设备，不再跨设备同步”。
+5. 对话 UI：`GlobalAgentLauncher` 改为包裹 `@pi-web/ui-react` 的 `Chat`：
+   - 收起态仍是 HamHome 自己的输入条；展开后外框、头像、关闭按钮沿用 HamHome 样式（`slots.headerActions`、`slots.emptyState`）；
+   - 审批卡片用 `renderers.approval` 画成原来的样子（含超时提示，按钮在 400ms 后才可点）；
+   - 回答下方的“参考书签”和推荐操作用 `slots.afterAnswer`，数据来自工具的 `shareDetails`；
+   - 头像状态（工作中 / 报错 / 休眠）由 `onStateChange` 驱动；
+   - Tailwind 通过 `styles` 注入，主题色通过 `tokens` 的 `var(--background)` 等跟随 HamHome 的亮/暗主题；
+   - 网页内书签面板用 `connectContentClient()`，面板关闭时断开；面板列表按助手最新回答的来源过滤。
+6. 数据迁移（见第 4 节），一次性，在 background 启动时执行。
+7. 删除旧引擎（见第 3 节），更新测试与 e2e。
+8. 检查：lint、typecheck、单测、Chrome 与 Firefox 构建、用真实模型在浏览器里跑一次对话 + 一次工具审批 + 一次 task。
+
+## 3. 文件去向
+
+| 原文件 | 迁移后 |
+| --- | --- |
+| `packages/agent/**`（`@hamhome/agent`，18 个 AI SDK provider、MCP SDK） | 删除 |
+| `lib/agent/factory.ts`、`sdk-providers.ts` | 删除；由 `lib/agent/host/*` 与 `lib/agent/client.ts` 取代 |
+| `lib/agent/provider-config.ts` | 保留预设表与 embedding 规则，新增“预设 → harness provider profile”的映射 |
+| `lib/agent/services/global-agent-service.ts` | 删除；对话由 harness 运行，系统提示移到 `host/system-prompt.ts` |
+| `lib/agent/services/chat-search-session-store.ts` | 删除；会话由 harness 存储，搜索状态放进 `ToolContext.data` |
+| `lib/agent/services/process-step-recorder.ts`、`turn-progress.ts` | 删除；过程步骤由对话记录里的工具卡片展示 |
+| `lib/agent/services/tool-approval-service.ts` | 拆成 `host/tool-policy.ts`（何时询问）与 `host/approval-prompts.ts`（怎么描述） |
+| `lib/agent/services/agent-config-service.ts` | 删除；连接测试和模型列表改用 `client.providers.test` / `client.models.list` |
+| `lib/agent/services/{bookmark-analysis,bookmark-field-analysis,small-model-bookmark-analysis,clip-analysis,translation,category-generation,tab-triage-agent}-service.ts` | 保留业务逻辑，模型调用改为 task |
+| `lib/agent/tasks/*.ts`（新） | 各一次性命令的 `defineTask` |
+| `lib/agent/tools/*.ts` | 改为 `HostTool`；`chat-search-tools` 的会话状态改存 `ToolContext.data` |
+| `lib/agent/skills/hamhome-feature-skill.ts` | 保留功能文档；skill 机制换成 `read_hamhome_guide` 工具 + 系统提示 |
+| `lib/services/tab-group-rule-service.ts` 的 AI 部分 | 改为 task |
+| `lib/embedding/embedding-client.ts` | 改用新的 `embedding-http.ts`（fetch 调 OpenAI 兼容 / Google / Azure 的 embedding 接口） |
+| `lib/services/background-service-server.ts` 的 `globalAgent*` 方法 | 删除 |
+| `hooks/useGlobalAgent.ts`、`useAgentTurnProgress.ts`、`useAgentScrollFollow.ts` | 删除；由 `Chat` 与 `useAgentChat` 取代 |
+| `components/agent/GlobalAgentLauncher.tsx` | 包裹 `Chat` |
+| `components/agent/AgentApprovalCard.tsx` | 改为 `renderers.approval` |
+| `components/agent/AgentSessionPicker.tsx` | 删除；用 `Chat` 自带的会话列表 |
+| `hooks/useAIConfig.ts`、`components/options/AITab.tsx` 等 | 改为调用 `client.providers` / `client.models` |
+| `utils/global-agent-session.utils.ts` 及相关类型 | 删除 |
+
+## 4. 数据迁移
+
+在 background 启动时执行一次，标记写在 `local:aiHarnessMigration`：
+
+1. 读取 `sync:aiConfig`（当前 provider）和 `local:aiProviderConnections`（切换前记住的其他 provider）。
+2. 每个有配置的预设写成一个 harness provider（id 即预设名，如 `openai`、`deepseek`）：
+   - 大多数预设与自定义 → `openai-compatible`，沿用 Base URL；
+   - `apiMode: "responses"` → `openai-responses`；
+   - Anthropic → `anthropic-compatible`，去掉 HamHome 自己补上的末尾 `/v1`；
+   - Google → 其 OpenAI 兼容端点 `…/v1beta/openai`；
+   - Azure → `azure-openai`，`…/openai` 补成 `…/openai/v1`，模型名即部署名；
+   - 原来的模型写进 profile，当前 provider 的模型设为默认模型。
+3. 有 Key 的写进 vault（`providers.setCredential`，AES-GCM 加密保存在本机 IndexedDB），然后从 `sync:aiConfig` 和 `local:aiProviderConnections` 删除 `apiKey`（其他字段保留，切换 provider 时仍用来恢复地址和模型）。
+   之后若同步配置里又出现 `apiKey`（旧版本设备写入，或测试数据），background 同样把它移入本机 vault 并从同步配置删除（`applyAIConfig`）。
+4. `sync:aiConfig` 里保留非机密字段（provider、Base URL、模型、温度、开关、预设标签等）。
+   这样另一台设备更新后，同一迁移会从同步来的字段建好 provider，用户只需在那台设备上重新填一次 Key。
+5. 迁移失败不会删任何东西，下次启动再试。
+
+**Key 不再跨设备同步。** 设置页的 Key 输入框下方和发布说明都会写明。
+仍停留在旧版本的其他设备，会在这台设备迁移后读不到 Key，需要更新或重新填写。
+Embedding 的 Key 不在本次范围内，仍按原方式保存。
+
+**对话记录：从新开始，不导入。** 原因：
+- harness 没有导入会话的接口，只能直接写它内部的 IndexedDB 记录格式（schema v4），这些格式随 harness 版本变化，属于脆弱做法；
+- 旧记录里的工具调用是 AI SDK 的消息格式，过程步骤、来源等元数据在 harness 里没有对应位置，导入后也无法完整显示；
+- 旧会话主要是检索书签的临时问答，价值有限。
+
+旧数据库 `hamhome-global-agent` 原样保留、不删除，将来 harness 提供导入接口时可以再导入。发布说明会写明“升级后助手的历史对话不再显示”。
+
+## 5. harness 做不到或需要注意的
+
+- 对话历史导入：见上，harness 缺少 `sessions.import`。
+- 工具 `label` 在 run 开始时读取；HamHome 切换语言后，已开始的 run 仍用旧语言的标签。
+- 小模型模式的 `maxTokens` 依赖端点遵守输出上限；部分网关会忽略。
+- harness 需要 `AbortSignal.any`：Firefox 最低版本从 109 提到 128（ESR），Chrome 加 `minimum_chrome_version: 116`。
+- `@pi-web/*` 未发布到 npm。HamHome 的 CI 和发布构建需要已发布的包或其他安排（例如 vendor 或私有 registry），由维护者决定。
+  目前以 `link:` 指向本机检出目录，`pnpm-lock.yaml` 记录的是相对路径，换一台机器或换目录就装不上。
+- 任务输出校验失败（`INVALID_TASK_OUTPUT`）的原因只在英文错误消息里（`Task "…" returned an invalid result: <原因>. Model reply: …`）。
+  HamHome 从消息里截取原因显示给用户，`Model reply:` 部分仍是英文；harness 若在错误上给出结构化的原因字段会更稳。
+- 模型能否读图：harness 不读端点 `/models` 里的 `input_modalities` 等字段，HamHome 只能在 profile 里统一声明 `input: ["text", "image"]`，
+  由服务端拒绝不支持图片的模型（与迁移前行为一致）。
+- `azure-openai` 只走 Responses API；老的 Chat Completions 部署需要用自定义 OpenAI 兼容地址。
+- 体积：background 增加约 431 KB（gzip 约 180 KB）。主要来自 pi-ai 打包的官方 OpenAI / Anthropic SDK：
+  只打包四种模型接入就有约 770 KB（gzip 196 KB），只保留 OpenAI 兼容一种也有约 499 KB（gzip 120 KB）；host 本身约 150 KB（gzip 47 KB）。
+- 设置变更是异步应用到 harness 的：background 按写入顺序依次应用 `sync:aiConfig`，并在 `local:aiStatus.endpoint` 写出当前生效的地址。
+  改完地址后立刻（约百毫秒内）发起的任务可能仍用旧地址；e2e 的 `pointAiConfigToMock` 会等 `endpoint` 生效。
+
+## 6. 验证结果
+
+- 单元测试 85 个文件 / 660 个用例通过；`tsc --noEmit` 通过；Chrome、Firefox 构建通过。
+- `pnpm lint` 只有 `apps/web` 的 `next lint` 失败（Next 16 已移除该命令，main 上同样失败）；扩展本身没有 lint 任务。
+- e2e（Chromium）：助手、AI 设置、页内保存、小模型模式等相关用例已按新界面更新。
+- 浏览器实测（Chrome 155 通过 CDP 加载扩展，Firefox 159 通过远程调试协议安装临时附加组件），使用脚本化的 OpenAI 兼容模拟端点：
+  Key 进入 vault 且离开同步存储、扩展页对话、页内书签面板对话（content-script 客户端）、一次工具确认后执行删除、一次页内保存的书签分析任务，全部通过。

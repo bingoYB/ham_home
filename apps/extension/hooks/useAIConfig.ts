@@ -1,15 +1,17 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useBookmarks } from "@/contexts/BookmarkContext";
-import {
-  agentConfigService,
-  getProviderModels,
-} from "@/lib/agent";
+import type { ProbeResult } from "@pi-web/protocol";
+import { getProviderModels } from "@/lib/agent";
+import { providerSettingsService } from "@/lib/agent/harness/provider-settings-service";
 import type { AIConfig, AIProvider } from "@/types";
 
 export interface UseAIConfigReturn {
   aiConfig: AIConfig;
+  /** The key being typed; the saved key is never read back. */
   localApiKey: string;
+  /** Whether this device's vault holds a key for the provider. */
+  apiKeyConfigured: boolean;
   localBaseUrl: string;
   localModel: string;
   modelSelectorOpen: boolean;
@@ -30,12 +32,24 @@ export interface UseAIConfigReturn {
   setNewTag: (val: string) => void;
   updateAIConfig: (updates: Partial<AIConfig>) => Promise<void>;
   onProviderChange: (provider: AIProvider) => void;
+  onSaveApiKey: () => Promise<void>;
+  onClearApiKey: () => Promise<void>;
   onSaveModel: (provider: AIProvider, model: string) => void;
   onTestConnection: () => void;
   onFetchModels: () => void;
   onAddTag: () => void;
   onRemoveTag: (index: number) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** A readable message for a failed connection test. */
+function probeMessage(result: Extract<ProbeResult, { ok: false }>, t: Translate): string {
+  const reason = t(`settings:settings.ai.probe.${result.reason}`);
+  return t("settings:settings.ai.testFailed", {
+    reason: result.detail ? `${reason} (${result.detail})` : reason,
+  });
 }
 
 export function useAIConfig(): UseAIConfigReturn {
@@ -56,6 +70,7 @@ export function useAIConfig(): UseAIConfigReturn {
   const connectionTestRef = useRef(0);
 
   const [localApiKey, setLocalApiKey] = useState("");
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [localBaseUrl, setLocalBaseUrl] = useState("");
   const [localModel, setLocalModel] = useState("");
   const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
@@ -69,7 +84,17 @@ export function useAIConfig(): UseAIConfigReturn {
   useEffect(() => {
     if (!switchingProviderRef.current) activeProviderRef.current = aiConfig.provider;
   }, [aiConfig.provider]);
-  useEffect(() => setLocalApiKey(aiConfig.apiKey || ""), [aiConfig.provider, aiConfig.apiKey]);
+  useEffect(() => {
+    let cancelled = false;
+    setLocalApiKey("");
+    void providerSettingsService
+      .hasKey(aiConfig.provider)
+      .then((configured) => !cancelled && setApiKeyConfigured(configured))
+      .catch(() => !cancelled && setApiKeyConfigured(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [aiConfig.provider]);
   useEffect(() => setLocalBaseUrl(aiConfig.baseUrl || ""), [aiConfig.provider, aiConfig.baseUrl]);
   useEffect(() => setLocalModel(aiConfig.model || ""), [aiConfig.provider, aiConfig.model]);
 
@@ -78,7 +103,37 @@ export function useAIConfig(): UseAIConfigReturn {
     setRemoteModels([]);
     setModelFetchResult(null);
     setIsFetchingModels(false);
-  }, [aiConfig.provider, localApiKey, localBaseUrl]);
+  }, [aiConfig.provider, localBaseUrl]);
+
+  const providerDraft = () => ({
+    provider: activeProviderRef.current,
+    baseUrl: localBaseUrl,
+    model: localModel,
+    apiMode: aiConfig.apiMode,
+  });
+
+  /** Move a typed key into the vault and clear the field. */
+  const handleSaveApiKey = async () => {
+    const key = localApiKey.trim();
+    if (!key) return;
+    try {
+      await providerSettingsService.saveKey(providerDraft(), key);
+      setLocalApiKey("");
+      setApiKeyConfigured(true);
+    } catch (error) {
+      setTestResult({
+        status: "error",
+        message: t("settings:settings.ai.apiKeySaveFailed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      });
+    }
+  };
+
+  const handleClearApiKey = async () => {
+    await providerSettingsService.clearKey(activeProviderRef.current);
+    setApiKeyConfigured(false);
+  };
 
   const recommendedModels = getProviderModels(aiConfig.provider).filter(
     (model) => !remoteModels.includes(model),
@@ -100,7 +155,8 @@ export function useAIConfig(): UseAIConfigReturn {
     try {
       // The model input commits on a short delay; save the actual drafts before
       // switching so a delayed blur cannot overwrite the next provider's model.
-      await updateAIConfig({ apiKey: localApiKey, baseUrl: localBaseUrl, model: localModel });
+      await handleSaveApiKey();
+      await updateAIConfig({ baseUrl: localBaseUrl, model: localModel });
       await updateAIConfig({ provider });
     } catch {
       activeProviderRef.current = previousProvider;
@@ -123,15 +179,16 @@ export function useAIConfig(): UseAIConfigReturn {
     setTestResult(null);
 
     try {
-      await updateAIConfig({});
-      const result = await agentConfigService.testConnection();
+      await handleSaveApiKey();
+      await updateAIConfig({ baseUrl: localBaseUrl, model: localModel });
+      const result = await providerSettingsService.test(providerDraft());
       if (requestId !== connectionTestRef.current) return;
 
-      if (result.success) {
-        setTestResult({ status: "success", message: result.message });
-      } else {
-        setTestResult({ status: "error", message: result.message });
-      }
+      setTestResult(
+        result.ok
+          ? { status: "success", message: t("settings:settings.ai.testSuccess", { ms: result.latencyMs }) }
+          : { status: "error", message: probeMessage(result, t) },
+      );
     } catch (error) {
       if (requestId !== connectionTestRef.current) return;
       const message =
@@ -149,18 +206,15 @@ export function useAIConfig(): UseAIConfigReturn {
     setModelSelectorOpen(true);
 
     try {
-      const result = await agentConfigService.listAvailableModels({
-        provider: aiConfig.provider,
-        apiKey: localApiKey.trim(),
-        baseUrl: localBaseUrl.trim(),
-      });
+      await handleSaveApiKey();
+      const models = await providerSettingsService.listModels(providerDraft());
       if (requestId !== modelRequestRef.current) return;
 
-      setRemoteModels(result.models);
+      setRemoteModels(models);
       setModelFetchResult({
         status: "success",
         message: t("settings:settings.ai.fetchModelsSuccess", {
-          count: result.models.length,
+          count: models.length,
         }),
       });
     } catch (error) {
@@ -207,6 +261,7 @@ export function useAIConfig(): UseAIConfigReturn {
   return {
     aiConfig,
     localApiKey,
+    apiKeyConfigured,
     localBaseUrl,
     localModel,
     modelSelectorOpen,
@@ -227,6 +282,8 @@ export function useAIConfig(): UseAIConfigReturn {
     setNewTag,
     updateAIConfig,
     onProviderChange: handleProviderChange,
+    onSaveApiKey: handleSaveApiKey,
+    onClearApiKey: handleClearApiKey,
     onSaveModel: handleSaveModel,
     onTestConnection: handleTestConnection,
     onFetchModels: handleFetchModels,

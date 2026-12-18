@@ -115,7 +115,7 @@
       "enableAIDesc": "保存书签时自动使用 AI 生成摘要和标签",
       "provider": "AI 服务商",
       "apiKeyPlaceholder": "sk-...",
-      "apiKeyDesc": "你的 API Key 将安全存储在本地，不会上传到服务器",
+      "apiKeyDesc": "API Key 加密保存在当前设备，只发给你配置的 AI 服务，不会同步到其他设备",
       "baseUrl": "Base URL",
       "baseUrlPlaceholder": "https://api.example.com/v1",
       "model": "模型名称",
@@ -233,7 +233,23 @@
         }
       },
       "enableImageAnalysis": "图片剪藏 AI 分析",
-      "enableImageAnalysisHint": "开启后，保存图片时会将图片发送给 AI 以生成描述、分类和标签。隐私页面始终不会发送。"
+      "enableImageAnalysisHint": "开启后，保存图片时会将图片发送给 AI 以生成描述、分类和标签。隐私页面始终不会发送。",
+      "apiKeySaved": "已保存在本设备（不显示）",
+      "apiKeyLocalOnly": "API Key 只保存在当前设备的浏览器中，不会随浏览器账号同步；在其他设备上使用时需要重新填写。",
+      "apiKeySaveFailed": "保存 API Key 失败：{{error}}",
+      "clearApiKey": "清除密钥",
+      "testSuccess": "连接成功（{{ms}} ms）",
+      "testFailed": "连接失败：{{reason}}",
+      "probe": {
+        "permission_required": "扩展没有访问这个地址的权限",
+        "blocked_by_cors": "服务拒绝了浏览器扩展的跨域请求",
+        "blocked_by_csp": "请求被内容安全策略拦截",
+        "unreachable": "无法连接到这个地址",
+        "unauthorized": "API Key 无效或没有权限",
+        "model_not_found": "服务上没有这个模型",
+        "rate_limited": "请求过于频繁，请稍后再试",
+        "bad_response": "服务返回了无法识别的响应"
+      }
     },
     "storage": {
       "title": "存储管理",
@@ -420,7 +436,7 @@
         "localStorage": "本地存储",
         "localStorageDesc": "你的所有书签数据都存储在浏览器本地，不会上传到任何服务器。数据使用 Chrome Storage API 安全存储。",
         "apiKeySecurity": "API Key 安全",
-        "apiKeySecurityDesc": "你的 AI API Key 仅存储在本地，直接与 AI 服务提供商通信，不经过任何中间服务器。"
+        "apiKeySecurityDesc": "你的 AI API Key 加密保存在当前设备，不随浏览器同步，直接与 AI 服务提供商通信，不经过任何中间服务器。"
       },
       "aiPrivacy": {
         "title": "AI 服务隐私",

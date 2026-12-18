@@ -41,16 +41,22 @@ test.describe("AI 与同步核心流程", () => {
     extensionId,
     extensionWorker,
   }, testInfo) => {
+    // Keys stay on the device that saved them, so "not configured" means a
+    // provider this device holds no key for.
     await extensionWorker.evaluate(async (config) => {
+      const { apiKey: _key, ...aiConfig } = config.aiConfig;
       await chrome.storage.sync.set({
         aiConfig: {
-          ...config.aiConfig,
-          apiKey: "",
+          ...aiConfig,
+          provider: aiConfig.provider === "mistral" ? "groq" : "mistral",
           baseUrl: "",
           model: "",
         },
       });
     }, E2E_EXTENSION_CONFIG);
+    await expect
+      .poll(() => extensionWorker.evaluate(async () => (await chrome.storage.local.get("aiStatus")).aiStatus?.configured))
+      .toBe(false);
 
     const popup = await openControlledPopupPage(context, extensionId, AI_CURRENT_PAGE);
     await popup.getByText(/获取推荐|Get Suggestions/).first().click();

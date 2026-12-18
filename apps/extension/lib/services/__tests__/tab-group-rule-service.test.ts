@@ -21,20 +21,26 @@ vi.mock("@/lib/privacy/privacy-detector", () => ({
   containsPrivateContent: vi.fn(async () => ({ isPrivate: false })),
 }));
 
-vi.mock("@/lib/agent/factory", () => ({
-  createExtensionAgent: vi.fn(async () => ({
-    agent: { commands: { run: mocks.runCommand } },
-    config: {
-      language: "zh",
-      rawConfig: { enabled: true, apiKey: "test-key", model: "test-model" },
-    },
-  })),
+vi.mock("@/lib/agent/ai-preferences", () => ({
+  readAIPreferences: vi.fn(async () => ({ language: "zh", smallModelMode: false, config: {} })),
 }));
 
-/** Render the prompt of the first AI command run, as the SDK would. */
+// The harness task runner: `runCommand(task, input)` resolves to `{ output }`.
+vi.mock("@/lib/agent/harness/run-task", () => ({
+  runAgentTask: vi.fn(async (task: unknown, input: unknown) => {
+    const result = await mocks.runCommand(task, input);
+    return result?.output;
+  }),
+}));
+
+/** What the first task run would send to the model. */
+function getFirstTaskRequest(): { prompt: string; systemPrompt?: string } {
+  const [task, input] = mocks.runCommand.mock.calls[0] ?? [];
+  return task.prepare(input, { signal: new AbortController().signal });
+}
+
 function getFirstCommandPrompt(): string {
-  const [command, input] = mocks.runCommand.mock.calls[0] ?? [];
-  return command.prompt(input, {});
+  return getFirstTaskRequest().prompt;
 }
 
 describe("TabGroupRuleService auto grouping", () => {
@@ -575,7 +581,7 @@ describe("TabGroupRuleService auto grouping", () => {
       },
     );
 
-    const systemPrompt = mocks.runCommand.mock.calls[0]?.[2]?.systemPrompt;
+    const systemPrompt = getFirstTaskRequest().systemPrompt;
 
     expect(systemPrompt).toContain("中文不超过 5 个字");
     expect(systemPrompt).toContain("英文不超过 2 个单词");

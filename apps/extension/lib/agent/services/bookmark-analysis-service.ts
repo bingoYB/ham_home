@@ -1,4 +1,3 @@
-import type { AgentCommand } from "@hamhome/agent";
 import { getFavicon } from "@hamhome/utils";
 import type {
   AnalysisResult,
@@ -6,10 +5,7 @@ import type {
   PageContent,
 } from "@/types";
 import {
-  bookmarkAnalysisOutputSchema,
   bookmarkAnalysisResultSchema,
-  buildBookmarkAnalysisPrompt,
-  buildBookmarkAnalysisSystemPrompt,
   type BookmarkAnalysisOutput,
   type BookmarkAnalysisPromptInput,
 } from "../prompts";
@@ -19,20 +15,11 @@ import {
 } from "../category-utils";
 import { getAgentErrorMessage } from "../errors";
 import { fetchPageContentForAI } from "../fetch-page-content";
-import { createExtensionAgent } from "../factory";
+import { readAIPreferences } from "../ai-preferences";
+import { runAgentTask } from "../harness/run-task";
+import { analyzeBookmarkTask, toTaskPageContent } from "./bookmark-analysis-tasks";
 import { analyzeBookmarkField } from "./bookmark-field-analysis";
 import { analyzeBookmarkWithSmallModel } from "./small-model-bookmark-analysis";
-
-const analyzeBookmarkCommand: AgentCommand<
-  BookmarkAnalysisPromptInput,
-  BookmarkAnalysisOutput
-> = {
-  name: "analyzeBookmark",
-  description: "Analyze a web page and return bookmark metadata.",
-  outputSchema: bookmarkAnalysisOutputSchema,
-  maxIterations: 1,
-  prompt: buildBookmarkAnalysisPrompt,
-};
 
 export type BookmarkOrganizeMode = "all" | "category" | "tags";
 
@@ -54,17 +41,17 @@ export interface BookmarkAnalysisApplyResult {
 class BookmarkAnalysisService {
   async analyzeBookmark(input: EnhancedAnalyzeInput): Promise<AnalysisResult> {
     input.signal?.throwIfAborted();
-    const { agent, config } = await createExtensionAgent();
+    const preferences = await readAIPreferences();
 
     try {
       const promptInput: BookmarkAnalysisPromptInput = {
-        language: config.language,
-        pageContent: input.pageContent,
+        language: preferences.language,
+        pageContent: toTaskPageContent(input.pageContent),
         userCategories: input.userCategories,
         existingTags: input.existingTags,
-        presetTags: config.rawConfig.presetTags,
+        presetTags: preferences.presetTags,
       };
-      const temperature = config.temperature ?? 0.2;
+      const temperature = preferences.temperature ?? 0.2;
       let output: BookmarkAnalysisOutput;
       if (input.mode === "category" || input.mode === "tags") {
         // Targeted modes use a single-field command for every provider, without
@@ -73,11 +60,11 @@ class BookmarkAnalysisService {
           ...promptInput,
           userCategories: input.mode === "category" ? input.userCategories : undefined,
           existingTags: input.mode === "tags" ? input.existingTags : undefined,
-          presetTags: input.mode === "tags" ? config.rawConfig.presetTags : undefined,
+          presetTags: input.mode === "tags" ? preferences.presetTags : undefined,
         };
         const value = await analyzeBookmarkField(
-          agent, fieldInput, input.mode, temperature, input.signal,
-          { smallModelMode: config.rawConfig.smallModelMode === true },
+          fieldInput, input.mode, temperature, input.signal,
+          { smallModelMode: preferences.smallModelMode },
         );
         output = {
           title: "",
@@ -85,15 +72,15 @@ class BookmarkAnalysisService {
           category: input.mode === "category" ? value as string : "",
           tags: input.mode === "tags" ? value as string[] : [],
         };
-      } else if (config.rawConfig.smallModelMode) {
-        output = await analyzeBookmarkWithSmallModel(agent, promptInput, temperature, input.signal);
+      } else if (preferences.smallModelMode) {
+        output = await analyzeBookmarkWithSmallModel(promptInput, temperature, input.signal);
       } else {
-        const result = await agent.commands.run(analyzeBookmarkCommand, promptInput, {
-          systemPrompt: buildBookmarkAnalysisSystemPrompt(config.language),
-          temperature,
-          signal: input.signal,
-        });
-        output = bookmarkAnalysisResultSchema.parse(result.output);
+        const result = await runAgentTask(
+          analyzeBookmarkTask,
+          { ...promptInput, temperature },
+          input.signal,
+        );
+        output = bookmarkAnalysisResultSchema.parse(result);
       }
 
       return {

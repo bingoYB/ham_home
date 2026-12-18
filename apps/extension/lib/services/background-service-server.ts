@@ -41,14 +41,9 @@ import {
 } from "@/lib/agent";
 import { inspectClipImageMetadata } from "@/lib/agent/fetch-clip-image";
 import { getExtensionURL, type ShortcutCommand } from "@/utils/browser-api";
-import {
-  globalAgentService,
-  type GlobalAgentTurnResult,
-} from "@/lib/agent/services/global-agent-service";
 import type {
   AnalysisResult,
   BookmarkEmbedding,
-  ConversationalSearchTurnInput,
   LocalCategory,
   PageContent,
   BookmarkHealthRecord,
@@ -292,46 +287,6 @@ class BackgroundServiceImpl implements IBackgroundService {
       console.error("[BackgroundService] Failed to get shortcuts:", error);
       return [];
     }
-  }
-
-  async globalAgentRunTurn(
-    input: ConversationalSearchTurnInput,
-    sessionId?: string,
-    turnId?: string,
-  ): Promise<GlobalAgentTurnResult> {
-    return globalAgentService.runTurn(input, sessionId, turnId);
-  }
-
-  async globalAgentGetTurnProgress(turnId: string) {
-    return globalAgentService.getTurnProgress(turnId);
-  }
-
-  async globalAgentCancelTurn(turnId: string) {
-    return globalAgentService.cancelTurn(turnId);
-  }
-
-  async globalAgentResolveApproval(approvalId: string, approved: boolean) {
-    return globalAgentService.resolveApproval(approvalId, approved);
-  }
-
-  async globalAgentListSessions() {
-    return globalAgentService.listSessions();
-  }
-
-  async globalAgentCreateSession(title?: string) {
-    return globalAgentService.createSession(title);
-  }
-
-  async globalAgentGetSession(sessionId?: string) {
-    return globalAgentService.getSession(sessionId);
-  }
-
-  async globalAgentClearSession(sessionId: string) {
-    return globalAgentService.clearSession(sessionId);
-  }
-
-  async globalAgentDeleteSession(sessionId: string) {
-    return globalAgentService.deleteSession(sessionId);
   }
 
   /**

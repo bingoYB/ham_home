@@ -1,5 +1,5 @@
-import { supportsEmbeddingDimensions, type AiSdkProviderName } from "@hamhome/agent";
 import type { AIProvider, EmbeddingConfig } from "@/types";
+import { EMBEDDING_DIMENSION_PROVIDERS } from "@/lib/embedding/embedding-request";
 
 export interface ProviderConfig {
   baseUrl: string;
@@ -219,29 +219,6 @@ export const EMBEDDING_PROVIDER_DEFAULTS: Record<
   },
 };
 
-const NATIVE_AGENT_PROVIDERS: Partial<Record<AIProvider, AiSdkProviderName>> = {
-  openai: "openai",
-  anthropic: "anthropic",
-  google: "google",
-  azure: "azure",
-  deepseek: "deepseek",
-  groq: "groq",
-  mistral: "mistral",
-};
-
-/**
- * 将 HamHome 的 provider 枚举转换为 Browser Agent SDK provider。
- *
- * 示例：
- * ```ts
- * resolveAgentProvider("moonshot"); // "openai-compatible"
- * resolveAgentProvider("openai"); // "openai"
- * ```
- */
-export function resolveAgentProvider(provider: AIProvider): AiSdkProviderName {
-  return NATIVE_AGENT_PROVIDERS[provider] ?? "openai-compatible";
-}
-
 /**
  * 获取 provider 的默认模型。
  */
@@ -261,27 +238,6 @@ export function getProviderModels(provider: AIProvider): string[] {
  */
 export function getDefaultBaseUrl(provider: AIProvider): string {
   return PROVIDER_DEFAULTS[provider]?.baseUrl ?? "";
-}
-
-/**
- * Normalize a configured base URL into the form the AI SDK provider expects.
- * The Anthropic provider appends `/messages` directly, so its base URL must end
- * with `/v1`; older configs stored the bare host `https://api.anthropic.com`.
- */
-export function normalizeProviderBaseUrl(
-  provider: AIProvider,
-  baseUrl?: string,
-): string | undefined {
-  const trimmed = baseUrl?.trim().replace(/\/+$/, "");
-  if (!trimmed) {
-    return undefined;
-  }
-
-  if (provider === "anthropic" && !trimmed.endsWith("/v1")) {
-    return `${trimmed}/v1`;
-  }
-
-  return trimmed;
 }
 
 /**
@@ -319,7 +275,7 @@ export function getEmbeddingDimensionSpec(
   provider: AIProvider,
   model?: string,
 ): EmbeddingDimensionSpec | null {
-  if (!isEmbeddingSupported(provider) || !supportsEmbeddingDimensions(resolveAgentProvider(provider))) {
+  if (!isEmbeddingSupported(provider) || !EMBEDDING_DIMENSION_PROVIDERS.has(provider)) {
     return null;
   }
 

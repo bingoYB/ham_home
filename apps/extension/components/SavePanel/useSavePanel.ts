@@ -14,6 +14,7 @@ import {
   matchCategoryByName,
 } from "@/lib/agent/category-utils";
 // 直接引用错误码模块，避免把 background 专用的剪藏分析服务打进 content script
+import { isAIConfigured } from "@/lib/agent/ai-status";
 import { resolveClipAnalysisErrorCode } from "@/lib/agent/clip-analysis-errors";
 import { getAgentErrorMessage } from "@/lib/agent/errors";
 import { getBackgroundService } from "@/lib/services";
@@ -332,11 +333,9 @@ export function useSavePanel({
       const config = await configStorage.getAIConfig();
       const settings = await configStorage.getSettings();
 
-      // 检查 AI 是否已配置
-      const isAIConfigured =
-        config.provider === "ollama" ? !!config.baseUrl : !!config.apiKey;
-
-      if (!isAIConfigured) {
+      // AI is ready when this device has a default model and, where the
+      // provider needs one, a stored key (kept current by the background).
+      if (!(await isAIConfigured())) {
         setAIStatus("disabled");
         return;
       }

@@ -3,7 +3,7 @@ import { openAppPage } from "../helpers/pages";
 import { getStorageState, resetExtensionData } from "../helpers/storage";
 import { E2E_EXTENSION_CONFIG } from "../e2e.config";
 
-test("switching providers keeps each connection and a just-edited model", async ({
+test("switching providers keeps each connection, a just-edited model and a write-only key", async ({
   context,
   extensionId,
   extensionWorker,
@@ -24,7 +24,7 @@ test("switching providers keeps each connection and a just-edited model", async 
 
   const page = await openAppPage(context, extensionId, "settings");
   const provider = page.locator("#provider");
-  const apiKey = page.locator('input[type="password"]').first();
+  const apiKey = page.getByTestId("ai-api-key");
   const baseUrl = page.locator('input[type="url"]').first();
   const model = page.locator("#model");
   await expect(baseUrl).toHaveValue("https://old.example.test/v1");
@@ -46,7 +46,9 @@ test("switching providers keeps each connection and a just-edited model", async 
   await page.getByRole("option", { name: /自定义|Custom/i }).click();
   await expect(baseUrl).toHaveValue("https://new.example.test/v1");
   await expect(model).toHaveValue("just-edited-model");
-  await expect(apiKey).toHaveValue("new-custom-key");
+  // The key is saved on this device but never shown again.
+  await expect(apiKey).toHaveValue("");
+  await expect(apiKey).toHaveAttribute("placeholder", /已保存在本设备|Saved on this device/);
 
   await page.reload();
   await expect(baseUrl).toHaveValue("https://new.example.test/v1");
@@ -58,10 +60,15 @@ test("switching providers keeps each connection and a just-edited model", async 
   await page.getByRole("option", { name: /自定义|Custom/i }).click();
   await expect(baseUrl).toHaveValue("https://new.example.test/v1");
   await expect(model).toHaveValue("just-edited-model");
-  await expect(apiKey).toHaveValue("new-custom-key");
+  await expect(apiKey).toHaveValue("");
+  await expect(apiKey).toHaveAttribute("placeholder", /已保存在本设备|Saved on this device/);
 
   const state = await getStorageState(extensionWorker);
   expect(state.local.aiProviderConnections).toMatchObject({
-    custom: { baseUrl: "https://new.example.test/v1", model: "just-edited-model", apiKey: "new-custom-key" },
+    custom: { baseUrl: "https://new.example.test/v1", model: "just-edited-model" },
   });
+  // Keys live in the harness vault only: neither synced nor local extension storage holds them.
+  const stored = JSON.stringify(state);
+  expect(stored).not.toContain("new-custom-key");
+  expect(stored).not.toContain("legacy-custom-key");
 });

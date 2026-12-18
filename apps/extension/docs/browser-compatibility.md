@@ -120,7 +120,7 @@ WXT 框架已提供以下兼容性支持：
 - **位置**：`wxt.config.ts`
 - **配置**：
   - `id`: 扩展唯一标识符
-  - `strict_min_version`: Firefox 最低版本 109.0
+  - `strict_min_version`: Firefox 最低版本 128.0（Agent 运行时需要 `AbortSignal.any`）
 
 ## 构建脚本
 

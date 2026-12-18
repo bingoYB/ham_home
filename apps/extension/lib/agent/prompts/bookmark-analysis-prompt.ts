@@ -4,7 +4,7 @@
  * 剪藏（图片 / 选中文字）有各自独立的提示词，不要在此文件混用。
  */
 import { z } from "zod";
-import type { JsonSchema } from "@hamhome/agent";
+import type { JsonSchema } from "../tools/tool-types";
 import type { LocalCategory, PageContent } from "@/types";
 import {
   buildCategoryContext,

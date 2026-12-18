@@ -1,12 +1,18 @@
-import type { AgentTool } from "@hamhome/agent";
+import type { AgentToolDefinition as AgentTool } from "./tool-types";
 import { browser } from "wxt/browser";
 import { bookmarkStorage, configStorage } from "@/lib/storage";
 import { syncConfigStorage } from "@/lib/sync/sync-config-storage";
 import { getExtensionURL } from "@/utils/browser-api";
-import type { ChatSearchSession } from "./chat-search-tools";
+import { getAIStatus } from "../ai-status";
+import { getAgentClient } from "../harness/agent-client";
+import { providerNeedsKey } from "../harness/provider-profiles";
 import { createChatSearchTools } from "./chat-search-tools";
 import { constrainEmbeddingDimensions, sanitizeSafeSettingsUpdate } from "./safe-settings";
-import { createListHamHomeFeaturesTool } from "../skills/hamhome-feature-skill";
+import {
+  createGetHamHomeFeatureDetailTool,
+  createListHamHomeFeaturesTool,
+  createReadHamHomeGuideTool,
+} from "../skills/hamhome-feature-skill";
 import { createRuleManagementTools } from "./rule-management-tools";
 import { createBookmarkManagementTools } from "./bookmark-management-tools";
 import { createTabLifecycleTools } from "./tab-lifecycle-tools";
@@ -43,11 +49,12 @@ function hasPatch(value: Record<string, unknown>): boolean {
 }
 
 async function getSafeSettingsSnapshot() {
-  const [settings, aiConfig, embeddingConfig, webdavConfig] = await Promise.all([
+  const [settings, aiConfig, embeddingConfig, webdavConfig, aiStatus] = await Promise.all([
     configStorage.getSettings(),
     configStorage.getAIConfig(),
     configStorage.getEmbeddingConfig(),
     syncConfigStorage.getConfig(),
+    getAIStatus(),
   ]);
 
   return {
@@ -64,7 +71,8 @@ async function getSafeSettingsSnapshot() {
       presetTags: aiConfig.presetTags || [],
       autoDetectPrivacy: aiConfig.autoDetectPrivacy,
       enableImageAnalysis: aiConfig.enableImageAnalysis,
-      hasApiKey: !!aiConfig.apiKey?.trim(),
+      // Keys live in the harness vault on this device and never sync.
+      ready: aiStatus.configured,
       hasBaseUrl: !!aiConfig.baseUrl?.trim(),
       privacyDomainCount: aiConfig.privacyDomains?.length || 0,
     },
@@ -119,18 +127,36 @@ async function openExtensionView(view: string, tab?: string) {
 }
 
 /**
+ * Providers the model may switch to: those that have a key on this device,
+ * or need none. Others must be set up by the user in the settings page.
+ */
+async function rejectUnreadyProvider(
+  provider: string | undefined,
+): Promise<{ scope: "aiConfig"; key: string; reason: string } | null> {
+  if (!provider) return null;
+  const providers = await getAgentClient().providers.list();
+  const ready = providers.find((item) => item.id === provider);
+  if (ready && (ready.credential.configured || !providerNeedsKey(provider))) return null;
+  return {
+    scope: "aiConfig",
+    key: "provider",
+    reason: "this provider has no API key on this device; the user must set it up in the AI settings page",
+  };
+}
+
+/**
  * 创建全局助手工具集合，覆盖功能说明、书签查询、数据摘要、页面跳转与安全配置。
  */
-export async function createGlobalAgentTools(
-  session: ChatSearchSession,
-): Promise<AgentTool[]> {
-  const searchTools = await createChatSearchTools(session);
+export function createGlobalAgentTools(): AgentTool[] {
+  const searchTools = createChatSearchTools();
   const ruleTools = createRuleManagementTools();
   const bookmarkTools = createBookmarkManagementTools();
   const tabLifecycleTools = createTabLifecycleTools();
 
   return [
+    createReadHamHomeGuideTool(),
     createListHamHomeFeaturesTool(),
+    createGetHamHomeFeatureDetailTool(),
     ...searchTools,
     ...ruleTools,
     ...bookmarkTools,
@@ -150,7 +176,7 @@ export async function createGlobalAgentTools(
     {
       name: "update_safe_plugin_settings",
       description:
-        "Update safe HamHome settings by allowlist. Never accepts apiKey, baseUrl, privacyDomains, sync (WebDAV) settings or credentials, or browser shortcuts.",
+        "Update safe HamHome settings by allowlist. aiConfig.provider only switches to a provider that already has an API key on this device. Never accepts apiKey, baseUrl, privacyDomains, sync (WebDAV) settings or credentials, or browser shortcuts.",
       parameters: {
         type: "object",
         properties: {
@@ -214,6 +240,11 @@ export async function createGlobalAgentTools(
           sanitizeSafeSettingsUpdate(input),
           await configStorage.getEmbeddingConfig(),
         );
+        const providerRejection = await rejectUnreadyProvider(sanitized.aiConfig.provider);
+        if (providerRejection) {
+          delete sanitized.aiConfig.provider;
+          sanitized.rejected.push(providerRejection);
+        }
 
         const [settings, aiConfig, embeddingConfig] = await Promise.all([
           hasPatch(sanitized.settings as Record<string, unknown>)

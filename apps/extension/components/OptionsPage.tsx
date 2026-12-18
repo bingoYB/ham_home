@@ -113,6 +113,9 @@ export function OptionsPage() {
     recommendedModels,
     isSwitchingProvider,
     onProviderChange,
+    onSaveApiKey,
+    onClearApiKey,
+    apiKeyConfigured,
     onSaveModel,
     onClearAllData: handleClearData,
     onClearBookmarkData: handleClearBookmarkData,
@@ -166,6 +169,7 @@ export function OptionsPage() {
             aiConfig={aiConfig}
             embeddingConfig={embeddingConfig}
             localApiKey={localApiKey}
+            apiKeyConfigured={apiKeyConfigured}
             localBaseUrl={localBaseUrl}
             localModel={localModel}
             modelSelectorOpen={modelSelectorOpen}
@@ -199,6 +203,8 @@ export function OptionsPage() {
             setLocalEmbeddingModel={setLocalEmbeddingModel}
             updateAIConfig={updateAIConfig}
             onProviderChange={onProviderChange}
+            onSaveApiKey={() => void onSaveApiKey()}
+            onClearApiKey={() => void onClearApiKey()}
             onSaveModel={onSaveModel}
             updateEmbeddingConfig={updateEmbeddingConfig}
             onTestConnection={handleTestConnection}

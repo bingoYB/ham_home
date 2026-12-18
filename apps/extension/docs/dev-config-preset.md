@@ -25,7 +25,7 @@ pnpm dev:extension
 | --- | --- |
 | `WXT_DEV_PRESET_FORCE` | 每次启动都强制覆盖已有配置，默认 `false` |
 | `WXT_DEV_AI_PROVIDER` | AI provider，取值见 `AIProvider` 类型 |
-| `WXT_DEV_AI_API_KEY` | AI API Key |
+| `WXT_DEV_AI_API_KEY` | AI API Key（写入 agent harness 的本机密钥库，不写入扩展存储；日志只显示 `<set>`） |
 | `WXT_DEV_AI_BASE_URL` | 自定义端点（ollama / custom / 中转服务） |
 | `WXT_DEV_AI_MODEL` | 模型名 |
 | `WXT_DEV_EMBEDDING_ENABLED` | 是否开启语义搜索 |

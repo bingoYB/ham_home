@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { sanitizeSafeSettingsUpdate } from "../../tools/safe-settings";
 import {
   createGetHamHomeFeatureDetailTool,
-  createHamHomeFeatureSkill,
+  createReadHamHomeGuideTool,
+  getHamHomeGuideOverview,
   getHamHomeFeatureDetail,
   getHamHomeFeatureOverview,
 } from "../hamhome-feature-skill";
@@ -106,19 +107,21 @@ describe("hamhome-feature-skill", () => {
     expect(settings?.detail).toContain("toggle-bookmark-panel");
   });
 
-  it("creates a global usage guide skill with the detail tool mounted", () => {
-    const skill = createHamHomeFeatureSkill();
+  it("hands the usage guide to the model through read_hamhome_guide", async () => {
+    const tool = createReadHamHomeGuideTool();
+    const guide = await tool.execute({});
 
-    expect(skill.id).toBe("hamhome-feature-guide");
-    expect(skill.match).toBeUndefined();
-    expect(skill.documents?.[0]?.content).toContain("功能清单");
-    expect(skill.documents?.[0]?.content).toContain("从 0 开始");
-    expect(skill.documents?.[0]?.content).toContain("Agent 可以");
-    expect(skill.documents?.[0]?.content).toContain("需要用户确认");
+    expect(tool.name).toBe("read_hamhome_guide");
+    expect(tool.metadata?.riskLevel).toBe("low");
+    expect(guide).toBe(getHamHomeGuideOverview());
+    expect(guide).toContain("功能清单");
+    expect(guide).toContain("从 0 开始");
+    expect(guide).toContain("Agent 可以");
+    expect(guide).toContain("需要用户确认");
+    expect(guide).toContain("不随浏览器同步");
     for (const feature of getHamHomeFeatureOverview()) {
-      expect(skill.documents?.[0]?.content).toContain(`- ${feature.id}:`);
+      expect(guide).toContain(`- ${feature.id}:`);
     }
-    expect(skill.tools?.[0]?.tool.name).toBe("get_hamhome_feature_detail");
   });
 
   it("lists only the setting scopes the safe settings tool applies", () => {
@@ -134,7 +137,7 @@ describe("hamhome-feature-skill", () => {
   });
 
   it("does not claim the agent can change WebDAV sync settings", () => {
-    const skillContent = createHamHomeFeatureSkill().documents?.[0]?.content ?? "";
+    const skillContent = getHamHomeGuideOverview();
     const allDocs = [
       skillContent,
       ...getHamHomeFeatureOverview().map(
@@ -160,10 +163,7 @@ describe("hamhome-feature-skill", () => {
 
   it("returns detailed feature content from the tool", async () => {
     const tool = createGetHamHomeFeatureDetailTool();
-    const output = await tool.execute(
-      { featureId: "ai-automation" },
-      { agentId: "test", sessionId: "s1" },
-    );
+    const output = await tool.execute({ featureId: "ai-automation" });
 
     expect(output).toMatchObject({
       id: "ai-automation",

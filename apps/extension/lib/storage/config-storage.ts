@@ -5,13 +5,12 @@
 import type { AIConfig, AIProvider, LocalSettings, CustomFilter, EmbeddingConfig } from '@/types';
 import { getDefaultBaseUrl, getDefaultModel } from '@/lib/agent/provider-config';
 
-type AIProviderConnection = Pick<AIConfig, 'apiKey' | 'baseUrl' | 'model' | 'apiMode'>;
+type AIProviderConnection = Pick<AIConfig, 'baseUrl' | 'model' | 'apiMode'>;
 type AIProviderConnections = Partial<Record<AIProvider, AIProviderConnection>>;
 
 // 默认 AI 配置
 const DEFAULT_AI_CONFIG: AIConfig = {
   provider: 'openai',
-  apiKey: '',
   baseUrl: '',
   model: 'gpt-3.5-turbo',
   temperature: 0.3,
@@ -55,7 +54,8 @@ const aiConfigItem = storage.defineItem<AIConfig>('sync:aiConfig', {
   fallback: DEFAULT_AI_CONFIG,
 });
 
-// Inactive providers (including their credentials) stay on this device.
+// Inactive provider connections stay on this device. API keys live in the
+// agent harness vault (see lib/agent/harness/ai-settings.ts), never here.
 const aiProviderConnectionsItem = storage.defineItem<AIProviderConnections>('local:aiProviderConnections', {
   fallback: {},
 });
@@ -107,7 +107,6 @@ class ConfigStorage {
         const connections = {
           ...savedConnections,
           [current.provider]: {
-            apiKey: current.apiKey ?? '',
             baseUrl: current.baseUrl ?? '',
             model: current.model ?? '',
             apiMode: current.apiMode,
@@ -115,7 +114,6 @@ class ConfigStorage {
         };
         const saved = connections[nextProvider];
         connection = {
-          apiKey: saved?.apiKey ?? '',
           baseUrl: saved?.baseUrl ?? getDefaultBaseUrl(nextProvider),
           model: saved?.model ?? getDefaultModel(nextProvider),
           apiMode: saved?.apiMode,

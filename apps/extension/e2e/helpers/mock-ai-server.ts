@@ -8,7 +8,7 @@ export interface MockChatReply {
   chunks: string[];
   /** Delay before each streamed chunk, so tests can watch text arrive. */
   chunkDelayMs?: number;
-  /** Delay a non-streaming response, allowing cancellation to be observed. */
+  /** Delay the response (before the first streamed chunk), allowing cancellation to be observed. */
   responseDelayMs?: number;
 }
 
@@ -77,16 +77,16 @@ export async function startMockAiServer(): Promise<MockAiServer> {
     });
 
     const reply = nextReply();
+    if (reply.responseDelayMs) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, reply.responseDelayMs);
+        res.once("close", () => { clearTimeout(timer); resolve(); });
+      });
+      if (res.destroyed) return;
+    }
     if (request.body.stream) {
       await streamReply(res, reply, request);
     } else {
-      if (reply.responseDelayMs) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, reply.responseDelayMs);
-          res.once("close", () => { clearTimeout(timer); resolve(); });
-        });
-        if (res.destroyed) return;
-      }
       res.writeHead(200, { "content-type": "application/json" });
       request.completed = true;
       res.end(JSON.stringify(completion(reply.chunks.join(""))));
@@ -125,6 +125,15 @@ export async function pointAiConfigToMock(worker: Worker, baseUrl: string): Prom
   await worker.evaluate(async (config) => {
     await chrome.storage.sync.set({ aiConfig: config });
   }, aiConfig);
+  // The background applies the config to the agent harness asynchronously;
+  // wait until the harness sends requests to the mock.
+  const deadline = Date.now() + 10_000;
+  while (
+    (await worker.evaluate(async () => (await chrome.storage.local.get("aiStatus")).aiStatus?.endpoint)) !== baseUrl
+  ) {
+    if (Date.now() > deadline) throw new Error("[e2e] the agent harness did not pick up the mock endpoint");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 async function streamReply(res: http.ServerResponse, reply: MockChatReply, request: MockChatRequest): Promise<void> {

@@ -3,7 +3,8 @@
  *
  * `wxt dev` 每次都会启动一个全新的浏览器 profile，扩展存储是空的，
  * 导致每次调试前都要手动填 AI API Key、Embedding、WebDAV 等配置。
- * 这里在 background 启动时把 apps/extension/.env.local 里的变量写入扩展存储。
+ * 这里在 background 启动时把 apps/extension/.env.local 里的变量写入扩展存储
+ * （AI API Key 写入 agent harness 的本机密钥库）。
  *
  * 约定：
  * - 变量必须以 `WXT_DEV_` 开头（WXT 的 env 前缀是 WXT_ / VITE_）；
@@ -12,6 +13,7 @@
  * - 默认只在对应配置为空时写入，不覆盖你在界面上改过的值；
  *   需要每次强制覆盖时设置 `WXT_DEV_PRESET_FORCE=true`。
  */
+import { providerSettingsService } from "@/lib/agent/harness/provider-settings-service";
 import { configStorage } from "@/lib/storage";
 import { syncConfigStorage } from "@/lib/sync/sync-config-storage";
 import type {
@@ -124,10 +126,9 @@ function compact<T extends object>(source: Partial<T>): Partial<T> | null {
   return entries.length > 0 ? (Object.fromEntries(entries) as Partial<T>) : null;
 }
 
-/** 日志里隐藏密钥，只保留首尾各 4 位 */
-function maskSecret(value: string): string {
-  if (value.length <= 8) return "****";
-  return `${value.slice(0, 4)}****${value.slice(-4)}`;
+/** Secrets never reach the log, not even in part. */
+function maskSecret(_value: string): string {
+  return "<set>";
 }
 
 function describe(patch: Record<string, unknown>): string {
@@ -141,17 +142,25 @@ function describe(patch: Record<string, unknown>): string {
     .join(", ");
 }
 
+/**
+ * The provider settings go to synced storage; the key goes to the agent
+ * harness vault on this device (the background host is already running).
+ */
 async function applyAIConfig(env: DevPresetEnv): Promise<string | null> {
-  const patch = compact<AIConfig>(env.ai);
-  if (!patch) return null;
+  const { apiKey, ...settings } = env.ai;
+  const patch = compact<AIConfig>(settings);
+  if (!patch && !apiKey) return null;
 
   const current = await configStorage.getAIConfig();
-  // 已有凭据说明是手动配置过的 profile，默认不覆盖
-  const isConfigured = !!current.apiKey || !!current.baseUrl;
+  const provider = patch?.provider ?? current.provider;
+  // A stored key or a custom endpoint means the profile was set up by hand.
+  const isConfigured =
+    !!current.baseUrl || (await providerSettingsService.hasKey(provider));
   if (isConfigured && !env.force) return null;
 
-  await configStorage.setAIConfig(patch);
-  return `AI(${describe(patch)})`;
+  const config = patch ? await configStorage.setAIConfig(patch) : current;
+  if (apiKey) await providerSettingsService.saveKey(config, apiKey);
+  return `AI(${describe({ ...patch, ...(apiKey ? { apiKey } : {}) })})`;
 }
 
 async function applyEmbeddingConfig(env: DevPresetEnv): Promise<string | null> {

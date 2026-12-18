@@ -5,7 +5,7 @@
  * - 图片剪藏：图片本体作为多模态附件发给模型，模型不支持视觉时直接报错，不做文本降级
  * - 文字剪藏：以选中片段为分析主体，只产出分类与标签
  */
-import type { AgentCommand } from "@hamhome/agent";
+import type { TaskDefinition } from "@pi-web/runtime-host";
 import type { AnalysisResult, LocalCategory, SaveFlowClipContext } from "@/types";
 import {
   buildClipHighlightPrompt,
@@ -27,7 +27,8 @@ import {
 } from "../clip-analysis-errors";
 import { getAgentErrorMessage } from "../errors";
 import { fetchClipImageForAI } from "../fetch-clip-image";
-import { createExtensionAgent } from "../factory";
+import { readAIPreferences } from "../ai-preferences";
+import { runAgentTask } from "../harness/run-task";
 
 /** 来源页信息只作为背景上下文提供给模型 */
 export interface ClipSourceContext {
@@ -51,23 +52,43 @@ function normalizeColors(colors: string[]): string[] {
   return [...new Set(colors.map((color) => color.toUpperCase()))].slice(0, 8);
 }
 
-const analyzeImageClipCommand: AgentCommand<ClipImagePromptInput, ClipImageOutput> = {
+interface ImageClipTaskInput extends ClipImagePromptInput {
+  /** The image, base64-encoded, as fetchClipImageForAI prepared it. */
+  image: { data: string; mimeType: string };
+  temperature?: number;
+}
+
+interface HighlightClipTaskInput extends ClipHighlightPromptInput {
+  temperature?: number;
+}
+
+/** Harness task: describe a clipped image; the image itself goes to the model. */
+export const analyzeImageClipTask: TaskDefinition<ImageClipTaskInput, ClipImageOutput> = {
   name: "analyzeImageClip",
   description: "Analyze a clipped image and return bookmark metadata.",
   outputSchema: clipImageOutputSchema,
-  maxIterations: 1,
-  prompt: buildClipImagePrompt,
+  prepare: ({ image, temperature, ...input }) => ({
+    systemPrompt: buildClipImageSystemPrompt(input.language),
+    prompt: [
+      { type: "text", text: buildClipImagePrompt(input) },
+      { type: "image", data: image.data, mimeType: image.mimeType },
+    ],
+    temperature: temperature ?? 0.2,
+    retries: 1,
+  }),
 };
 
-const analyzeHighlightClipCommand: AgentCommand<
-  ClipHighlightPromptInput,
-  ClipHighlightOutput
-> = {
+/** Harness task: category and tags of a highlighted passage. */
+export const analyzeHighlightClipTask: TaskDefinition<HighlightClipTaskInput, ClipHighlightOutput> = {
   name: "analyzeHighlightClip",
   description: "Analyze a highlighted passage and return its category and tags.",
   outputSchema: clipHighlightOutputSchema,
-  maxIterations: 1,
-  prompt: buildClipHighlightPrompt,
+  prepare: ({ temperature, ...input }) => ({
+    systemPrompt: buildClipHighlightSystemPrompt(input.language),
+    prompt: buildClipHighlightPrompt(input),
+    temperature: temperature ?? 0.2,
+    retries: 1,
+  }),
 };
 
 class ClipAnalysisService {
@@ -80,14 +101,14 @@ class ClipAnalysisService {
       throw new ClipAnalysisError("CLIP_IMAGE_FETCH_FAILED");
     }
 
-    const { agent, config } = await createExtensionAgent();
+    const preferences = await readAIPreferences();
     const attachment = await fetchClipImageForAI(imageUrl);
 
     try {
-      const result = await agent.commands.run(
-        analyzeImageClipCommand,
+      const result = await runAgentTask(
+        analyzeImageClipTask,
         {
-          language: config.language,
+          language: preferences.language,
           imageUrl,
           imageAlt: input.clip.imageAlt,
           imageTitle: input.clip.imageTitle,
@@ -97,18 +118,13 @@ class ClipAnalysisService {
           sourceExcerpt: input.source?.excerpt,
           userCategories: input.userCategories,
           existingTags: input.existingTags,
-          presetTags: config.rawConfig.presetTags,
-        },
-        {
-          systemPrompt: buildClipImageSystemPrompt(config.language),
-          temperature: config.temperature ?? 0.2,
-          attachments: [
-            { type: "image", image: attachment.image, mediaType: attachment.mediaType },
-          ],
+          presetTags: preferences.presetTags,
+          image: { data: attachment.image, mimeType: attachment.mediaType },
+          temperature: preferences.temperature,
         },
       );
 
-      const output = clipImageResultSchema.parse(result.output);
+      const output = clipImageResultSchema.parse(result);
 
       return {
         title: output.title.trim(),
@@ -140,13 +156,13 @@ class ClipAnalysisService {
       throw new Error("选中内容为空，无法分析");
     }
 
-    const { agent, config } = await createExtensionAgent();
+    const preferences = await readAIPreferences();
 
     try {
-      const result = await agent.commands.run(
-        analyzeHighlightClipCommand,
+      const result = await runAgentTask(
+        analyzeHighlightClipTask,
         {
-          language: config.language,
+          language: preferences.language,
           selectedText,
           contextBefore: input.clip.selector?.prefix,
           contextAfter: input.clip.selector?.suffix,
@@ -155,15 +171,12 @@ class ClipAnalysisService {
           sourceExcerpt: input.source?.excerpt,
           userCategories: input.userCategories,
           existingTags: input.existingTags,
-          presetTags: config.rawConfig.presetTags,
-        },
-        {
-          systemPrompt: buildClipHighlightSystemPrompt(config.language),
-          temperature: config.temperature ?? 0.2,
+          presetTags: preferences.presetTags,
+          temperature: preferences.temperature,
         },
       );
 
-      const output = clipHighlightResultSchema.parse(result.output);
+      const output = clipHighlightResultSchema.parse(result);
 
       return {
         // 文字剪藏的标题与摘要由保存面板按选中内容生成，AI 不参与

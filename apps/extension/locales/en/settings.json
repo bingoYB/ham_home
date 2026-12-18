@@ -115,7 +115,7 @@
       "enableAIDesc": "Automatically use AI to generate summaries and tags when saving bookmarks",
       "provider": "AI Provider",
       "apiKeyPlaceholder": "sk-...",
-      "apiKeyDesc": "Your API Key will be securely stored locally and never uploaded to the server",
+      "apiKeyDesc": "Your API key is encrypted on this device, sent only to the AI service you configure, and never synced to other devices",
       "baseUrl": "Base URL",
       "baseUrlPlaceholder": "https://api.example.com/v1",
       "model": "Model Name",
@@ -233,7 +233,23 @@
         }
       },
       "enableImageAnalysis": "AI analysis for image clips",
-      "enableImageAnalysisHint": "When enabled, saving an image sends it to the AI to generate a description, category and tags. Private pages are never sent."
+      "enableImageAnalysisHint": "When enabled, saving an image sends it to the AI to generate a description, category and tags. Private pages are never sent.",
+      "apiKeySaved": "Saved on this device (hidden)",
+      "apiKeyLocalOnly": "Your API key is stored only in this browser on this device and does not sync with your browser account. Enter it again on other devices.",
+      "apiKeySaveFailed": "Could not save the API key: {{error}}",
+      "clearApiKey": "Clear key",
+      "testSuccess": "Connected ({{ms}} ms)",
+      "testFailed": "Connection failed: {{reason}}",
+      "probe": {
+        "permission_required": "The extension may not access this address",
+        "blocked_by_cors": "The service refused the extension's cross-origin request",
+        "blocked_by_csp": "The request was blocked by a content security policy",
+        "unreachable": "Could not reach this address",
+        "unauthorized": "The API key is invalid or not allowed",
+        "model_not_found": "The service has no such model",
+        "rate_limited": "Too many requests, try again later",
+        "bad_response": "The service sent a response that could not be read"
+      }
     },
     "storage": {
       "title": "Storage Management",
@@ -420,7 +436,7 @@
         "localStorage": "Local Storage",
         "localStorageDesc": "All your bookmark data is stored locally in the browser and never uploaded to any server. Data is securely stored using Chrome Storage API.",
         "apiKeySecurity": "API Key Security",
-        "apiKeySecurityDesc": "Your AI API Key is only stored locally and communicates directly with AI service providers without going through any intermediate servers."
+        "apiKeySecurityDesc": "Your AI API key is encrypted on this device, does not sync with your browser, and goes directly to the AI provider without any intermediate server."
       },
       "aiPrivacy": {
         "title": "AI Service Privacy",

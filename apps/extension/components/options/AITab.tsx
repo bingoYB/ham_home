@@ -14,6 +14,7 @@ import { ModelSelector } from "./ModelSelector";
 import { AIConnectionTest } from "./AIConnectionTest";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PresetTags } from "./PresetTags";
+import { AIKeyField } from "./AIKeyField";
 import { EmbeddingConfigCard } from "./EmbeddingConfig";
 import type { AIConfig, AIProvider, EmbeddingConfig } from "@/types";
 import type { VectorStoreStats } from "@/lib/storage/vector-store";
@@ -24,6 +25,7 @@ interface AITabProps {
   aiConfig: AIConfig;
   embeddingConfig: EmbeddingConfig;
   localApiKey: string;
+  apiKeyConfigured: boolean;
   localBaseUrl: string;
   localModel: string;
   modelSelectorOpen: boolean;
@@ -61,6 +63,8 @@ interface AITabProps {
   setLocalEmbeddingModel: (val: string) => void;
   updateAIConfig: (updates: Partial<AIConfig>) => void;
   onProviderChange: (provider: AIProvider) => void;
+  onSaveApiKey: () => void;
+  onClearApiKey: () => void;
   onSaveModel: (provider: AIProvider, model: string) => void;
   updateEmbeddingConfig: (updates: Partial<EmbeddingConfig>) => void;
   onTestConnection: () => void;
@@ -79,6 +83,7 @@ export function AITab({
   aiConfig,
   embeddingConfig,
   localApiKey,
+  apiKeyConfigured,
   localBaseUrl,
   localModel,
   modelSelectorOpen,
@@ -116,6 +121,8 @@ export function AITab({
   setLocalEmbeddingModel,
   updateAIConfig,
   onProviderChange,
+  onSaveApiKey,
+  onClearApiKey,
   onSaveModel,
   updateEmbeddingConfig,
   onTestConnection,
@@ -147,16 +154,14 @@ export function AITab({
             />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("settings:settings.ai.apiKey")}</Label>
-                <Input
-                  type="password"
-                  value={localApiKey}
-                  onChange={(e) => setLocalApiKey(e.target.value)}
-                  onBlur={(e) => updateAIConfig({ apiKey: e.target.value })}
-                  placeholder={aiConfig.provider === "ollama" ? t("settings:settings.ai.noApiKeyNeeded") : "sk-..."}
-                />
-              </div>
+              <AIKeyField
+                provider={aiConfig.provider}
+                value={localApiKey}
+                configured={apiKeyConfigured}
+                onChange={setLocalApiKey}
+                onSave={onSaveApiKey}
+                onClear={onClearApiKey}
+              />
               <div className="space-y-2">
                 <Label>{t("settings:settings.ai.baseUrl")}</Label>
                 <Input
@@ -190,7 +195,7 @@ export function AITab({
               isTesting={isTesting}
               testResult={testResult}
               onTest={onTestConnection}
-              disabled={!aiConfig.apiKey && aiConfig.provider !== "ollama"}
+              disabled={!apiKeyConfigured && !localApiKey.trim() && aiConfig.provider !== "ollama"}
             />
 
             <AdvancedSettings

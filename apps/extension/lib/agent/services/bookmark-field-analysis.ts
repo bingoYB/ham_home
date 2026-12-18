@@ -1,17 +1,12 @@
-import type { Agent, AgentCommand } from "@hamhome/agent";
+import { HarnessError } from "@pi-web/protocol";
 import type { BookmarkAnalysisPromptInput } from "../prompts";
-import { parseBookmarkFieldOutput, type BookmarkField } from "../bookmark-field-output";
+import type { BookmarkField } from "../bookmark-field-output";
 import { getAgentErrorMessage } from "../errors";
-import { BOOKMARK_FIELD_TOKEN_LIMITS, buildBookmarkFieldPrompt, buildBookmarkFieldSystemPrompt, type BookmarkFieldPromptInput } from "../prompts/bookmark-field-prompt";
+import { runAgentTask } from "../harness/run-task";
+import { analyzeBookmarkFieldTask } from "./bookmark-analysis-tasks";
 
-const fieldCommand: AgentCommand<BookmarkFieldPromptInput, string> = {
-  name: "analyzeBookmarkField",
-  description: "Analyze one bookmark field as plain text.",
-  maxIterations: 1,
-  tools: [],
-  ignoreBaseSystemPrompt: true,
-  prompt: buildBookmarkFieldPrompt,
-};
+/** The harness puts the reason after this prefix; without it the whole message is shown. */
+const INVALID_RESULT_PREFIX = /^Task "[^"]+" returned an invalid result: /;
 
 const FIELD_NAMES: Record<BookmarkField, { zh: string; en: string }> = {
   title: { zh: "标题", en: "title" },
@@ -20,45 +15,41 @@ const FIELD_NAMES: Record<BookmarkField, { zh: string; en: string }> = {
   tags: { zh: "标签", en: "tags" },
 };
 
+/**
+ * Ask for one bookmark field as plain text. A reply that breaks the field's
+ * rules is retried once by the harness; the error says which field failed.
+ *
+ * Example:
+ * ```ts
+ * const tags = await analyzeBookmarkField(promptInput, "tags", 0.2) as string[];
+ * ```
+ */
 export async function analyzeBookmarkField(
-  agent: Agent,
   input: BookmarkAnalysisPromptInput,
   field: BookmarkField,
   temperature: number,
   signal?: AbortSignal,
   options: { smallModelMode?: boolean } = {},
 ): Promise<string | string[]> {
-  const systemPrompt = buildBookmarkFieldSystemPrompt(input.language, field);
   const name = FIELD_NAMES[field][input.language];
-  let lastError = "";
-  let lastOutput: unknown;
-
-  for (let attempt = 0; attempt < 2; attempt++) {
+  signal?.throwIfAborted();
+  try {
+    const value = await runAgentTask(
+      analyzeBookmarkFieldTask,
+      { ...input, field, temperature, smallModelMode: options.smallModelMode },
+      signal,
+    );
     signal?.throwIfAborted();
-    let output: unknown;
-    try {
-      ({ output } = await agent.commands.run(
-        fieldCommand,
-        { ...input, field, retry: attempt > 0, retryReason: lastError || undefined },
-        { systemPrompt, temperature, signal, maxOutputTokens: options.smallModelMode ? BOOKMARK_FIELD_TOKEN_LIMITS[field] : undefined },
-      ));
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw new Error(input.language === "zh"
-        ? `${name}请求失败：${getAgentErrorMessage(error)}`
-        : `Request for ${name} failed: ${getAgentErrorMessage(error, "AI request failed")}`, { cause: error });
+    return value;
+  } catch (error) {
+    signal?.throwIfAborted();
+    const invalid = error instanceof HarnessError && error.code === "INVALID_TASK_OUTPUT";
+    const detail = invalid
+      ? error.message.replace(INVALID_RESULT_PREFIX, "")
+      : getAgentErrorMessage(error, input.language === "zh" ? undefined : "AI request failed");
+    if (input.language === "zh") {
+      throw new Error(`${name}${invalid ? "校验失败" : "请求失败"}：${detail}`, { cause: error });
     }
-    signal?.throwIfAborted();
-    const parsed = parseBookmarkFieldOutput(output, field, input.language);
-    if (parsed.error === undefined) return parsed.value;
-    lastError = parsed.error;
-    lastOutput = output;
+    throw new Error(`${invalid ? `Invalid ${name}` : `Request for ${name} failed`}: ${detail}`, { cause: error });
   }
-
-  const preview = typeof lastOutput === "string" && lastOutput.trim()
-    ? JSON.stringify(lastOutput.length > 200 ? `${lastOutput.slice(0, 200)}…` : lastOutput)
-    : "";
-  throw new Error(input.language === "zh"
-    ? `${name}校验失败：${lastError}。${preview ? `模型返回：${preview}` : ""}`
-    : `Invalid ${name}: ${lastError}.${preview ? ` Model response: ${preview}` : ""}`);
 }

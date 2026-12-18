@@ -1,52 +1,74 @@
-import type { AgentTool, JsonSchema } from "@hamhome/agent";
+import type { ToolContext } from "@pi-web/runtime-host";
 import { createLogger } from "@hamhome/utils";
 import { bookmarkStorage, configStorage } from "@/lib/storage";
 import { hybridRetriever } from "@/lib/search/hybrid-retriever";
 import { getExtensionShortcuts } from "@/utils/browser-api";
 import type {
   ConversationIntent,
-  ConversationalSearchSession,
   LocalBookmark,
   LocalCategory,
   RetrievalMode,
   SearchFilters,
   SearchResult,
-  Suggestion,
 } from "@/types";
+import { AGENT_SOURCES_KIND, type AgentSourcesDetails } from "../agent-sources";
+import type { AgentToolDefinition as AgentTool, JsonSchema } from "./tool-types";
 
 const logger = createLogger({ namespace: "AgentChatSearchTools" });
 
 type Language = "zh" | "en";
 
-interface SearchExecutionSnapshot {
-  query: string;
+/** Key of the search state in the session's data (`ToolContext.data`). */
+export const SEARCH_STATE_KEY = "hamhome.search";
+
+/** Seen ids kept per session, so the state stays far below the 64 KiB data limit. */
+const MAX_SEEN_IDS = 500;
+
+/**
+ * Search state of one conversation, kept with the session by the harness so
+ * that follow-up questions ("show me more", "only from last week") refine it.
+ */
+export interface AgentSearchState {
   filters: SearchFilters;
-  bookmarkIds: string[];
-  bookmarks: LocalBookmark[];
-  searchResult: SearchResult;
+  seenBookmarkIds: string[];
+  lastSelectedBookmarkIds: string[];
+  lastIntent?: ConversationIntent;
+  lastQuery?: string;
 }
 
-interface StatisticsSnapshot {
-  bookmarkIds: string[];
-  searchResult: SearchResult;
+function createInitialSearchState(): AgentSearchState {
+  return { filters: {}, seenBookmarkIds: [], lastSelectedBookmarkIds: [] };
 }
 
-export interface ChatSearchTurnRequest {
-  source: "message" | "suggestion";
-  displayText: string;
-  agentInput: string;
-  pendingAction?: Suggestion["action"];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-export interface ChatSearchSession {
-  turn: ChatSearchTurnRequest;
-  state: ConversationalSearchSession;
-  language: Language;
-  workingFilters: SearchFilters;
-  intent: ConversationIntent;
-  observations: Array<{ tool: string; output: unknown }>;
-  lastSearch?: SearchExecutionSnapshot;
-  lastStatistics?: StatisticsSnapshot;
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+/**
+ * Read the search state of a conversation. A task has no session, so its
+ * tool calls start from an empty state each time.
+ */
+export function readSearchState(context?: ToolContext): AgentSearchState {
+  const stored = context?.data.get(SEARCH_STATE_KEY);
+  if (!isRecord(stored)) return createInitialSearchState();
+  return {
+    filters: isRecord(stored.filters) ? (stored.filters as SearchFilters) : {},
+    seenBookmarkIds: stringArray(stored.seenBookmarkIds),
+    lastSelectedBookmarkIds: stringArray(stored.lastSelectedBookmarkIds),
+    lastIntent: typeof stored.lastIntent === "string" ? (stored.lastIntent as ConversationIntent) : undefined,
+    lastQuery: typeof stored.lastQuery === "string" ? stored.lastQuery : undefined,
+  };
+}
+
+function writeSearchState(context: ToolContext | undefined, state: AgentSearchState): void {
+  context?.data.set(SEARCH_STATE_KEY, {
+    ...state,
+    seenBookmarkIds: state.seenBookmarkIds.slice(-MAX_SEEN_IDS),
+  });
 }
 
 function resolveRetrievalMode(filters: SearchFilters): RetrievalMode {
@@ -99,22 +121,26 @@ async function resolveCategoriesMap(): Promise<Map<string, LocalCategory>> {
   return new Map(categories.map((category) => [category.id, category]));
 }
 
+interface SearchExecution {
+  query: string;
+  filters: SearchFilters;
+  bookmarks: LocalBookmark[];
+  searchResult: SearchResult;
+}
+
 async function performSearch(
-  session: ChatSearchSession,
+  context: ToolContext | undefined,
   input: {
     query?: string;
     topK?: number;
     filters?: Partial<SearchFilters>;
     excludeSeen?: boolean;
   },
-): Promise<SearchExecutionSnapshot> {
-  const query =
-    input.query?.trim() ||
-    session.lastSearch?.query ||
-    session.state.lastQuery ||
-    session.turn.displayText;
+): Promise<SearchExecution> {
+  const state = readSearchState(context);
+  const query = input.query?.trim() || state.lastQuery || "";
   const filters = normalizeFilters({
-    ...session.workingFilters,
+    ...state.filters,
     ...(input.filters || {}),
   });
   const retrievalMode = resolveRetrievalMode(filters);
@@ -124,12 +150,7 @@ async function performSearch(
     (await hybridRetriever.isSemanticAvailable());
   const enableKeyword = retrievalMode !== "semantic";
   const excludeIds = input.excludeSeen
-    ? Array.from(
-        new Set([
-          ...session.state.seenBookmarkIds,
-          ...(session.lastSearch?.bookmarkIds || []),
-        ]),
-      )
+    ? Array.from(new Set([...state.seenBookmarkIds, ...state.lastSelectedBookmarkIds]))
     : [];
 
   const searchResult = await hybridRetriever.search(query, {
@@ -143,17 +164,29 @@ async function performSearch(
   const bookmarkIds = searchResult.items.map((item) => item.bookmarkId);
   const bookmarks = await getBookmarksByIds(bookmarkIds);
 
-  session.workingFilters = filters;
-  session.intent = "query";
-  session.lastSearch = {
-    query,
+  writeSearchState(context, {
     filters,
-    bookmarkIds,
-    bookmarks,
-    searchResult,
-  };
+    lastQuery: query,
+    lastIntent: "query",
+    lastSelectedBookmarkIds: bookmarkIds,
+    seenBookmarkIds: [...new Set([...state.seenBookmarkIds, ...bookmarkIds])],
+  });
 
-  return session.lastSearch;
+  return { query, filters, bookmarks, searchResult };
+}
+
+/** The bookmarks a search found, as the chat shows them under the answer. */
+function searchSources(execution: SearchExecution): AgentSourcesDetails {
+  const scores = new Map(execution.searchResult.items.map((item) => [item.bookmarkId, item.score]));
+  return {
+    kind: AGENT_SOURCES_KIND,
+    sources: execution.bookmarks.map((bookmark) => ({
+      bookmarkId: bookmark.id,
+      title: bookmark.title,
+      url: bookmark.url,
+      score: scores.get(bookmark.id),
+    })),
+  };
 }
 
 function buildStatisticsOutput(
@@ -166,11 +199,12 @@ function buildStatisticsOutput(
   const byDomain = new Map<string, number>();
   const byTag = new Map<string, number>();
   const byDate = new Map<string, number>();
+  const uncategorized = language === "zh" ? "未分类" : "Uncategorized";
 
   for (const bookmark of bookmarks) {
     const categoryName = bookmark.categoryId
-      ? categories.get(bookmark.categoryId)?.name || "未分类"
-      : "未分类";
+      ? categories.get(bookmark.categoryId)?.name || uncategorized
+      : uncategorized;
     byCategory.set(categoryName, (byCategory.get(categoryName) || 0) + 1);
     byDomain.set(extractDomain(bookmark.url), (byDomain.get(extractDomain(bookmark.url)) || 0) + 1);
     byDate.set(formatDate(bookmark.createdAt), (byDate.get(formatDate(bookmark.createdAt)) || 0) + 1);
@@ -180,7 +214,7 @@ function buildStatisticsOutput(
     }
   }
 
-  const output = {
+  return {
     summary:
       language === "zh"
         ? `最近 ${timeRangeDays} 天共找到 ${bookmarks.length} 条书签。`
@@ -200,8 +234,6 @@ function buildStatisticsOutput(
       .slice(-7),
     sampleBookmarkIds: bookmarks.slice(0, 10).map((bookmark) => bookmark.id),
   };
-
-  return output;
 }
 
 const emptyParameters: JsonSchema = {
@@ -222,14 +254,30 @@ const filterParameters: JsonSchema = {
   },
 };
 
-/**
- * 创建对话搜索工具集合，供 Browser Agent SDK 在单个搜索回合内调用。
- */
-export async function createChatSearchTools(
-  session: ChatSearchSession,
-): Promise<AgentTool[]> {
-  const categoriesMap = await resolveCategoriesMap();
+/** Parameters the model sometimes puts at the root instead of under `filters`. */
+function rescueFilters(input: Record<string, unknown>): Partial<SearchFilters> {
+  const filters = { ...(isRecord(input.filters) ? input.filters : {}) } as Partial<SearchFilters>;
+  if (typeof input.retrievalMode === "string") filters.retrievalMode = input.retrievalMode as RetrievalMode;
+  if (typeof input.semantic === "boolean") filters.semantic = input.semantic;
+  if (typeof input.timeRangeDays === "number") filters.timeRangeDays = input.timeRangeDays;
+  return filters;
+}
 
+type ToolOutputWithSources = { sources?: AgentSourcesDetails };
+
+/** Share the sources with the chat, and keep them out of what the model reads. */
+function withSources<T extends object>(output: T, sources: AgentSourcesDetails): T & ToolOutputWithSources {
+  Object.defineProperty(output, "sources", { value: sources, enumerable: false });
+  return output as T & ToolOutputWithSources;
+}
+
+const sourcesOf = (output: unknown) => (output as ToolOutputWithSources | undefined)?.sources ?? null;
+
+/**
+ * 创建对话搜索工具。工具本身无状态，同一会话内的筛选条件、已展示的书签等保存在
+ * harness 会话数据里（`ToolContext.data`），由后续的追问继续使用。
+ */
+export function createChatSearchTools(): AgentTool[] {
   const tools: AgentTool[] = [
     {
       name: "search_bookmarks",
@@ -243,48 +291,42 @@ export async function createChatSearchTools(
           filters: filterParameters,
         },
       },
-      async execute(input: {
-        query?: string;
-        topK?: number;
-        filters?: Partial<SearchFilters>;
-        [key: string]: any;
-      }) {
-        const filters = input.filters || {};
-        // Rescue parameters that the LLM mistakenly put at the root
-        if (input.retrievalMode) filters.retrievalMode = input.retrievalMode;
-        if (typeof input.semantic === "boolean") filters.semantic = input.semantic;
-        if (input.timeRangeDays) filters.timeRangeDays = input.timeRangeDays;
+      metadata: { readOnly: true, riskLevel: "low" },
+      details: sourcesOf,
+      async execute(input: Record<string, unknown>, context) {
+        const [execution, categoriesMap] = await Promise.all([
+          performSearch(context, {
+            query: typeof input.query === "string" ? input.query : undefined,
+            topK: typeof input.topK === "number" ? input.topK : undefined,
+            filters: rescueFilters(input),
+          }),
+          resolveCategoriesMap(),
+        ]);
 
-        const snapshot = await performSearch(session, {
-          query: input.query,
-          topK: input.topK,
-          filters,
-        });
-
-        const output = {
-          query: snapshot.query,
-          filters: snapshot.filters,
-          retrievalMode: resolveRetrievalMode(snapshot.filters),
-          total: snapshot.searchResult.total,
-          usedSemantic: snapshot.searchResult.usedSemantic,
-          usedKeyword: snapshot.searchResult.usedKeyword,
-          items: snapshot.bookmarks.map((bookmark, index) => ({
-            rank: index + 1,
-            bookmarkId: bookmark.id,
-            title: bookmark.title,
-            url: bookmark.url,
-            categoryName: bookmark.categoryId
-              ? categoriesMap.get(bookmark.categoryId)?.name || null
-              : null,
-            tags: bookmark.tags,
-            description: truncate(bookmark.description, 180),
-            score: snapshot.searchResult.items[index]?.score,
-            matchReason: snapshot.searchResult.items[index]?.matchReason,
-          })),
-        };
-
-        session.observations.push({ tool: "search_bookmarks", output });
-        return output;
+        return withSources(
+          {
+            query: execution.query,
+            filters: execution.filters,
+            retrievalMode: resolveRetrievalMode(execution.filters),
+            total: execution.searchResult.total,
+            usedSemantic: execution.searchResult.usedSemantic,
+            usedKeyword: execution.searchResult.usedKeyword,
+            items: execution.bookmarks.map((bookmark, index) => ({
+              rank: index + 1,
+              bookmarkId: bookmark.id,
+              title: bookmark.title,
+              url: bookmark.url,
+              categoryName: bookmark.categoryId
+                ? categoriesMap.get(bookmark.categoryId)?.name || null
+                : null,
+              tags: bookmark.tags,
+              description: truncate(bookmark.description, 180),
+              score: execution.searchResult.items[index]?.score,
+              matchReason: execution.searchResult.items[index]?.matchReason,
+            })),
+          },
+          searchSources(execution),
+        );
       },
     },
     {
@@ -297,26 +339,28 @@ export async function createChatSearchTools(
           topK: { type: "number" },
         },
       },
-      async execute(input: { topK?: number; [key: string]: any }) {
-        const snapshot = await performSearch(session, {
+      metadata: { readOnly: true, riskLevel: "low" },
+      details: sourcesOf,
+      async execute(input: { topK?: number }, context) {
+        const execution = await performSearch(context, {
           topK: input.topK || 10,
           excludeSeen: true,
         });
 
-        const output = {
-          query: snapshot.query,
-          filters: snapshot.filters,
-          retrievalMode: resolveRetrievalMode(snapshot.filters),
-          total: snapshot.searchResult.total,
-          items: snapshot.bookmarks.map((bookmark) => ({
-            bookmarkId: bookmark.id,
-            title: bookmark.title,
-            url: bookmark.url,
-          })),
-        };
-
-        session.observations.push({ tool: "continue_search", output });
-        return output;
+        return withSources(
+          {
+            query: execution.query,
+            filters: execution.filters,
+            retrievalMode: resolveRetrievalMode(execution.filters),
+            total: execution.searchResult.total,
+            items: execution.bookmarks.map((bookmark) => ({
+              bookmarkId: bookmark.id,
+              title: bookmark.title,
+              url: bookmark.url,
+            })),
+          },
+          searchSources(execution),
+        );
       },
     },
     {
@@ -331,31 +375,28 @@ export async function createChatSearchTools(
         },
         required: ["filters"],
       },
-      async execute(input: { filters: Partial<SearchFilters>; topK?: number; [key: string]: any }) {
-        const filters = input.filters || {};
-        if (input.retrievalMode) filters.retrievalMode = input.retrievalMode;
-        if (typeof input.semantic === "boolean") filters.semantic = input.semantic;
-        if (input.timeRangeDays) filters.timeRangeDays = input.timeRangeDays;
-
-        const snapshot = await performSearch(session, {
-          filters,
-          topK: input.topK,
+      metadata: { readOnly: true, riskLevel: "low" },
+      details: sourcesOf,
+      async execute(input: Record<string, unknown>, context) {
+        const execution = await performSearch(context, {
+          filters: rescueFilters(input),
+          topK: typeof input.topK === "number" ? input.topK : undefined,
         });
 
-        const output = {
-          query: snapshot.query,
-          filters: snapshot.filters,
-          retrievalMode: resolveRetrievalMode(snapshot.filters),
-          total: snapshot.searchResult.total,
-          items: snapshot.bookmarks.map((bookmark) => ({
-            bookmarkId: bookmark.id,
-            title: bookmark.title,
-            url: bookmark.url,
-          })),
-        };
-
-        session.observations.push({ tool: "apply_filter", output });
-        return output;
+        return withSources(
+          {
+            query: execution.query,
+            filters: execution.filters,
+            retrievalMode: resolveRetrievalMode(execution.filters),
+            total: execution.searchResult.total,
+            items: execution.bookmarks.map((bookmark) => ({
+              bookmarkId: bookmark.id,
+              title: bookmark.title,
+              url: bookmark.url,
+            })),
+          },
+          searchSources(execution),
+        );
       },
     },
     {
@@ -370,9 +411,13 @@ export async function createChatSearchTools(
         required: ["ids"],
         additionalProperties: false,
       },
+      metadata: { readOnly: true, riskLevel: "low" },
       async execute(input: { ids: string[] }) {
-        const bookmarks = await getBookmarksByIds(input.ids);
-        const output = bookmarks.map((bookmark) => ({
+        const [bookmarks, categoriesMap] = await Promise.all([
+          getBookmarksByIds(input.ids),
+          resolveCategoriesMap(),
+        ]);
+        return bookmarks.map((bookmark) => ({
           bookmarkId: bookmark.id,
           title: bookmark.title,
           url: bookmark.url,
@@ -384,63 +429,56 @@ export async function createChatSearchTools(
             : null,
           createdAt: bookmark.createdAt,
         }));
-
-        session.observations.push({ tool: "get_bookmarks_by_ids", output });
-        return output;
       },
     },
     {
       name: "get_categories",
       description: "List the current bookmark categories for category-aware answers.",
       parameters: emptyParameters,
+      metadata: { readOnly: true, riskLevel: "low" },
       async execute() {
-        const output = Array.from(categoriesMap.values()).map((category) => ({
+        const categoriesMap = await resolveCategoriesMap();
+        return Array.from(categoriesMap.values()).map((category) => ({
           id: category.id,
           name: category.name,
           parentId: category.parentId,
           icon: category.icon,
         }));
-        session.observations.push({ tool: "get_categories", output });
-        return output;
       },
     },
     {
       name: "get_existing_tags",
       description: "List existing bookmark tags.",
       parameters: emptyParameters,
+      metadata: { readOnly: true, riskLevel: "low" },
       async execute() {
-        const output = await bookmarkStorage.getAllTags();
-        session.observations.push({ tool: "get_existing_tags", output });
-        return output;
+        return bookmarkStorage.getAllTags();
       },
     },
     {
       name: "get_search_context",
       description:
-        "Inspect the current conversation state, history summary, and active filters before planning the next tool call.",
+        "Inspect the current conversation's search state and active filters before planning the next tool call.",
       parameters: emptyParameters,
-      async execute() {
-        const output = {
-          lastQuery: session.state.lastQuery || "",
-          currentTurn: session.turn,
-          lastIntent: session.state.lastIntent || "",
-          workingFilters: session.workingFilters,
-          seenBookmarkCount: session.state.seenBookmarkIds.length,
-          lastSelectedBookmarkIds: session.state.lastSelectedBookmarkIds,
-          history: session.state.history.slice(-6),
+      metadata: { readOnly: true, riskLevel: "low" },
+      async execute(_input, context) {
+        const state = readSearchState(context);
+        return {
+          lastQuery: state.lastQuery || "",
+          lastIntent: state.lastIntent || "",
+          workingFilters: state.filters,
+          seenBookmarkCount: state.seenBookmarkIds.length,
+          lastSelectedBookmarkIds: state.lastSelectedBookmarkIds,
         };
-        session.observations.push({ tool: "get_search_context", output });
-        return output;
       },
     },
     {
       name: "get_extension_shortcuts",
       description: "Get extension keyboard shortcuts.",
       parameters: emptyParameters,
+      metadata: { readOnly: true, riskLevel: "low" },
       async execute() {
-        const output = await getExtensionShortcuts();
-        session.observations.push({ tool: "get_extension_shortcuts", output });
-        return output;
+        return getExtensionShortcuts();
       },
     },
     {
@@ -453,42 +491,40 @@ export async function createChatSearchTools(
         },
         additionalProperties: false,
       },
-      async execute(input: { timeRangeDays?: number }) {
+      metadata: { readOnly: true, riskLevel: "low" },
+      details: sourcesOf,
+      async execute(input: { timeRangeDays?: number }, context) {
         const timeRangeDays = input.timeRangeDays || 7;
         const cutoffTime = Date.now() - timeRangeDays * 24 * 60 * 60 * 1000;
-        const bookmarks = (await bookmarkStorage.getBookmarks({ isDeleted: false }))
-          .filter((bookmark) => bookmark.createdAt >= cutoffTime);
+        const [allBookmarks, categoriesMap, language] = await Promise.all([
+          bookmarkStorage.getBookmarks({ isDeleted: false }),
+          resolveCategoriesMap(),
+          getChatSearchLanguage(),
+        ]);
+        const bookmarks = allBookmarks.filter((bookmark) => bookmark.createdAt >= cutoffTime);
+        const output = buildStatisticsOutput(bookmarks, categoriesMap, language, timeRangeDays);
 
-        const output = buildStatisticsOutput(
-          bookmarks,
-          categoriesMap,
-          session.language,
-          timeRangeDays,
-        );
-
-        session.intent = "statistics";
-        session.lastStatistics = {
-          bookmarkIds: output.sampleBookmarkIds,
-          searchResult: {
-            items: output.sampleBookmarkIds.map((bookmarkId) => ({
-              bookmarkId,
-              score: 1,
-            })),
-            total: bookmarks.length,
-            usedSemantic: false,
-            usedKeyword: false,
-          },
-        };
-        session.observations.push({ tool: "get_statistics", output });
-        return output;
+        const state = readSearchState(context);
+        writeSearchState(context, {
+          ...state,
+          lastIntent: "statistics",
+          lastSelectedBookmarkIds: output.sampleBookmarkIds,
+        });
+        const sample = bookmarks.slice(0, 10);
+        return withSources(output, {
+          kind: AGENT_SOURCES_KIND,
+          sources: sample.map((bookmark) => ({
+            bookmarkId: bookmark.id,
+            title: bookmark.title,
+            url: bookmark.url,
+          })),
+        });
       },
     },
-
   ];
 
   logger.debug("Chat search tools created", {
     toolNames: tools.map((tool) => tool.name),
-    language: session.language,
   });
 
   return tools;

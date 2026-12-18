@@ -4,11 +4,13 @@
  * plus the names of existing workspaces and bookmark categories. Never page content.
  */
 import { z } from "zod";
-import type { AgentCommand, JsonSchema } from "@hamhome/agent";
+import type { TaskDefinition } from "@pi-web/runtime-host";
 import type { RawTriageItem, TriagePromptItem } from "@/lib/tabs/tab-triage.utils";
 import type { Language } from "@/types";
+import { readAIPreferences } from "../ai-preferences";
 import { getAgentErrorMessage } from "../errors";
-import { createExtensionAgent } from "../factory";
+import { runAgentTask } from "../harness/run-task";
+import type { JsonSchema } from "../tools/tool-types";
 
 interface TriageCommandInput {
   language: Language;
@@ -100,32 +102,30 @@ function buildPrompt({ language, items, workspaces, categories }: TriageCommandI
   ].join("\n");
 }
 
-const suggestTabTriageCommand: AgentCommand<
+/** Harness task: where each open tab should go. */
+export const suggestTabTriageTask: TaskDefinition<
   TriageCommandInput,
   z.infer<typeof triageOutputParser>
 > = {
   name: "suggestTabTriage",
   description: "Suggest where each open browser tab should go.",
   outputSchema: triageOutputSchema,
-  maxIterations: 1,
-  prompt: buildPrompt,
+  prepare: (input) => ({
+    systemPrompt: input.language === "zh" ? SYSTEM_PROMPT_ZH : SYSTEM_PROMPT_EN,
+    prompt: buildPrompt(input),
+    temperature: 0.2,
+    retries: 1,
+  }),
 };
 
 class TabTriageAgentService {
   async suggest(
     input: Omit<TriageCommandInput, "language">,
   ): Promise<{ items: RawTriageItem[]; language: Language }> {
-    const { agent, config } = await createExtensionAgent();
+    const { language } = await readAIPreferences();
     try {
-      const { output } = await agent.commands.run(
-        suggestTabTriageCommand,
-        { ...input, language: config.language },
-        {
-          systemPrompt: config.language === "zh" ? SYSTEM_PROMPT_ZH : SYSTEM_PROMPT_EN,
-          temperature: 0.2,
-        },
-      );
-      return { items: triageOutputParser.parse(output).items, language: config.language };
+      const output = await runAgentTask(suggestTabTriageTask, { ...input, language });
+      return { items: triageOutputParser.parse(output).items, language };
     } catch (error) {
       throw new Error(getAgentErrorMessage(error, "AI 整理失败"));
     }

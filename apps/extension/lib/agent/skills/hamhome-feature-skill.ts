@@ -1,8 +1,4 @@
-import {
-  createUsageGuideSkill,
-  type AgentSkill,
-  type AgentTool,
-} from "@hamhome/agent";
+import type { AgentToolDefinition as AgentTool } from "../tools/tool-types";
 
 export type HamHomeFeatureId =
   | "bookmarks"
@@ -610,15 +606,21 @@ export function createGetHamHomeFeatureDetailTool(): AgentTool {
 }
 
 /**
- * 创建 HamHome 插件使用指南 skill。该 skill 提供总览文档，并挂载功能详情工具。
+ * HamHome 使用指南总览：从 0 开始的使用建议、agent 能做和不能做的事、功能清单。
+ * 由 read_hamhome_guide 工具交给模型，按需读取，不常驻在系统提示里。
+ *
+ * 示例：
+ * ```ts
+ * getHamHomeGuideOverview().includes("功能清单"); // true
+ * ```
  */
-export function createHamHomeFeatureSkill(): AgentSkill {
-  const overview = [
+export function getHamHomeGuideOverview(): string {
+  return [
     "HamHome 是智能书签管理浏览器插件：收藏网页、剪藏文字和图片、管理稍后读和打开的标签页，并用 AI 帮忙整理和查找。",
     "你可以帮助用户理解插件功能、查询书签和标签页数据、打开插件页面，并在安全范围内执行管理操作、调整配置。",
     "",
     "从 0 开始使用建议：",
-    "1. 先引导用户完成基础设置：语言/主题、AI provider/model，以及由用户手动填写 API Key、Base URL；AI 不是必需项，不配置也能手动保存和整理书签。",
+    "1. 先引导用户完成基础设置：语言/主题、AI 服务商和模型，以及由用户手动填写 API Key、Base URL；AI 不是必需项，不配置也能手动保存和整理书签。API Key 只保存在当前设备，不随浏览器同步，换设备后需要重新填写。",
     "2. 再引导用户建立分类系统和常用标签；如果已有大量收藏，可从浏览器或文件导入书签。",
     "3. 保存新增网页时，说明可用快捷键、右键菜单或快捷面板唤起页内保存面板，由 AI 生成分类/标签/描述后用户确认保存；只想保存片段时用文字或图片剪藏。",
     "4. 查找书签时，说明可在书签库、网页内书签面板、地址栏搜索和筛选，也可在 AI 对话窗口让 Agent 帮忙查找；语义搜索需要先配置 embedding。",
@@ -626,9 +628,9 @@ export function createHamHomeFeatureSkill(): AgentSkill {
     "6. 多设备使用时，优先说明 WebDAV 同步（由用户在“设置 -> 存储”自己填写地址和账号并开启；快照和截图不随 WebDAV 同步）；只做一次迁移时，说明导出插件数据再到其他设备导入。",
     "7. 回答时按用户场景给步骤，不要只罗列能力；涉及敏感配置时说明不能代填，并引导打开设置页。",
     "",
-    "Agent 可以：搜索和总结书签、统计最近收藏、新建和修改书签与分类、管理自定义筛选器和 Tab 分组规则、查看和整理打开的标签页、搜索和恢复标签页归档、管理稍后读、读取非敏感配置状态（包括 WebDAV 同步是否开启）、打开插件页面、解释功能用法，并在安全白名单内调整主题、语言、截图与体检、面板与保存方式、AI 开关、Embedding 参数等配置。",
+    "Agent 可以：搜索和总结书签、统计最近收藏、新建和修改书签与分类、管理自定义筛选器和 Tab 分组规则、查看和整理打开的标签页、搜索和恢复标签页归档、管理稍后读、读取非敏感配置状态（包括 WebDAV 同步是否开启）、打开插件页面、解释功能用法，并在安全白名单内调整主题、语言、截图与体检、面板与保存方式、AI 开关、默认模型（只能在已配置好的服务商之间切换）、Embedding 参数等配置。",
     "需要用户确认：删除书签、分类、自定义筛选器或 Tab 分组规则，稍后读并关闭标签页，归档关闭标签页，一次更新多个稍后读条目；界面会弹出审批卡片，被拒绝或超时后不要重试。",
-    "Agent 不可以：代填或读取 API Key、Base URL、隐私域名、WebDAV 地址/用户名/密码/加密密码、浏览器快捷键；不能开关 WebDAV 同步或修改同步地址等配置；不能修改标签页减负和稍后读设置，包括不能开启自动归档或自动腾位；不能执行书签体检、回收站恢复、工作空间保存/恢复、导入导出和手动同步。遇到这些问题要解释边界，并打开对应页面引导用户自己操作。",
+    "Agent 不可以：代填或读取 API Key、Base URL、隐私域名、WebDAV 地址/用户名/密码/加密密码、浏览器快捷键；不能新增或删除 AI 服务商；不能开关 WebDAV 同步或修改同步地址等配置；不能修改标签页减负和稍后读设置，包括不能开启自动归档或自动腾位；不能执行书签体检、回收站恢复、工作空间保存/恢复、导入导出和手动同步。遇到这些问题要解释边界，并打开对应页面引导用户自己操作。",
     "",
     "功能清单：",
     ...getHamHomeFeatureOverview().map(
@@ -638,21 +640,22 @@ export function createHamHomeFeatureSkill(): AgentSkill {
     "需要详细说明时，先调用 get_hamhome_feature_detail(featureId)。",
     "遇到敏感配置（API Key、Base URL、隐私域名、WebDAV 同步配置、快捷键）时，不要代填；应说明原因并引导用户打开对应设置页。",
   ].join("\n");
+}
 
-  return createUsageGuideSkill({
-    id: "hamhome-feature-guide",
-    name: "HamHome 功能指南",
+/**
+ * 创建使用指南工具：模型回答插件用法、配置或能力边界问题前先读这份总览。
+ */
+export function createReadHamHomeGuideTool(): AgentTool {
+  return {
+    name: "read_hamhome_guide",
     description:
-      "HamHome extension feature guide covering bookmarks, clipping, screenshots and the visual gallery, bookmark health and trash, semantic search, the AI assistant, AI automation, snapshots, quick entry points, tab lifecycle and read later, workspaces and tab groups, import/export and sync, privacy, and settings.",
-    documents: [
-      {
-        id: "hamhome-feature-overview",
-        kind: "manual",
-        title: "HamHome 功能总览",
-        content: overview,
-        tags: ["hamhome", "features", "settings", "assistant"],
-      },
-    ],
-    tools: [{ tool: createGetHamHomeFeatureDetailTool() }],
-  });
+      "Read the HamHome usage guide: getting started, what the assistant can and cannot do, which actions need the user's approval, and the feature list. Read it before answering questions about using or configuring HamHome.",
+    parameters: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    metadata: { readOnly: true, riskLevel: "low" },
+    execute: () => getHamHomeGuideOverview(),
+  };
 }

@@ -9,7 +9,7 @@ import { BookmarkHeader } from "./BookmarkHeader";
 import { BookmarkListView } from "./BookmarkListView";
 import { PinnedSection } from "./PinnedSection";
 import { ReadLaterQuickSection } from "./ReadLaterQuickSection";
-import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
+import { AgentChatPanel } from "@/components/agent/AgentChatPanel";
 import { useBookmarkSearch } from "@/hooks/useBookmarkSearch";
 import { useGlobalAgent } from "@/hooks/useGlobalAgent";
 import { useReadLaterQuickList } from "@/hooks/useReadLaterQuickList";
@@ -17,6 +17,7 @@ import { FaviconLoadingContext } from "@/hooks/useSafeFavicon";
 import { nanoid } from "nanoid";
 import { configStorage } from "@/lib/storage/config-storage";
 import { useContentUI } from "@/utils/ContentUIContext";
+import { filterBookmarksBySources } from "@/components/agent/agent-chat-config";
 import type {
   LocalBookmark,
   LocalCategory,
@@ -57,8 +58,8 @@ export function BookmarkPanel({
   const { t } = useTranslation(["bookmark", "ai"]);
   const { container: portalContainer } = useContentUI();
 
-  // 全局 AI Agent
-  const { isOpen: isAIChatOpen, sources: aiSources } = useGlobalAgent();
+  // The assistant, connected only while the panel is open; its latest answer's sources filter the list
+  const agent = useGlobalAgent({ active: isOpen });
   // Read later quick list, loaded only while the panel is open
   const readLater = useReadLaterQuickList(isOpen);
   // 加载自定义筛选器
@@ -102,15 +103,14 @@ export function BookmarkPanel({
     customFilter: selectedCustomFilter,
   });
 
-  // 根据 AI 对话是否打开决定显示的书签列表
-  const filteredBookmarks = useMemo(() => {
-    if (isAIChatOpen && aiSources.length > 0) {
-      // AI 对话模式下，按 AI 结果排序显示
-      const aiBookmarkIds = aiSources.map((r) => r.bookmarkId);
-      return bookmarks.filter((b) => aiBookmarkIds.includes(b.id));
-    }
-    return keywordFilteredBookmarks;
-  }, [isAIChatOpen, aiSources, bookmarks, keywordFilteredBookmarks]);
+  // While the assistant is open and its latest answer used bookmarks, list those, in the answer's order
+  const filteredBookmarks = useMemo(
+    () =>
+      agent.isOpen && agent.sources.length > 0
+        ? filterBookmarksBySources(bookmarks, agent.sources)
+        : keywordFilteredBookmarks,
+    [agent.isOpen, agent.sources, bookmarks, keywordFilteredBookmarks],
+  );
 
 
   // 提取所有唯一标签
@@ -293,7 +293,12 @@ export function BookmarkPanel({
 
         {/* 全局 AI Agent 入口 */}
         <div className="shrink-0 p-3 border-t bg-background/50 backdrop-blur-md">
-          <GlobalAgentLauncher inline portalContainer={portalContainer} />
+          <AgentChatPanel
+            agent={agent}
+            inline
+            portalContainer={portalContainer}
+            panelPosition={position}
+          />
         </div>
       </div>
     </FaviconLoadingContext.Provider>

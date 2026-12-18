@@ -947,6 +947,7 @@ Tab 分组规则列表组件，按规则名称、目标分组、颜色和折叠�
 - 侧边栏头部下方展示 `PinnedSection`，用于快速访问置顶分类和置顶书签
 - Below it, `ReadLaterQuickSection` lists the newest unread Read later items (via `useReadLaterQuickList`, loaded only while the panel is open). It is hidden while searching or filtering; opening an item marks it as reading and closes the panel.
 - The bookmark list only contains library bookmarks (`getBookmarks()` leaves queue-only read later items out).
+- 底部是助手入口（`AgentChatPanel`）。只在面板打开时连接 harness（content-script 客户端），助手窗口在面板旁边打开；窗口打开且最新回答引用了书签时，列表只显示这些书签，按回答中的顺序排列。
 
 ---
 
@@ -1506,14 +1507,7 @@ UI 复用 `@hamhome/ui-business/ai-search` 的 `SearchInputArea`，Extension 侧
 
 ### GlobalAgentLauncher
 
-插件 app 页面右下角和页内书签面板底部的助手入口。收起时显示胶囊提问栏和紫色星光按钮。空输入时点击按钮或按 Enter 打开当前会话，输入问题后提交会新建对话。展开后，标题左侧的像素机器人随当前会话状态变化。
-
-| Prop   | Type      | Required | Default | Description |
-| ------ | --------- | -------- | ------- | ----------- |
-| inline | `boolean` | -        | `false` | 折叠态以内联输入框渲染（用于书签面板），否则固定在视口右下角；状态由 `useGlobalAgent()` 管理 |
-| portalContainer | `HTMLElement` | - | 页面 body | 页内书签面板通过 `useContentUI()` 传入自己的容器，使会话列表沿用面板主题 |
-
-**用法示例：**
+插件 app 页面右下角的助手入口：`useGlobalAgent()` + `AgentChatPanel`。对话本身由 pi-web-harness 的 `@pi-web/ui-react` `Chat` 渲染，运行在扩展 background 的 harness host 中（见 `lib/agent/harness/host.ts`）。无 props。
 
 ```tsx
 import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
@@ -1523,24 +1517,128 @@ import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
 
 **行为说明：**
 
-- 由 `entrypoints/app/App.tsx` 挂载，因此书签、设置、分类、标签、工作空间等 app 页面都会显示入口
-- 有多个会话时，点击助手名称下方的会话标题可打开列表并切换会话。右侧按钮用于新建、删除和关闭。
-- assistant 消息可渲染 `AgentProcessStep[]`，展示 skill 匹配、tool 调用、工具输出摘要和失败原因
-- 书签搜索结果以 `Source[]` 渲染，点击来源会在新标签页打开对应 URL
-- 敏感配置不会在 UI 或 tool 输出里展示明文
-- Deleting bookmarks, categories, custom filters, or tab group rules pauses the turn and shows an `AgentApprovalCard`; the turn continues after the user allows or rejects it, and unanswered requests are rejected after 2 minutes
-- While a turn runs, the answer streams in live and the busy indicator shows the tool step in progress; `useAgentTurnProgress()` polls the background every 300 ms
-- 对话视口停在底部时才即时跟随新增内容。向上滚动会暂停跟随，回到底部会继续。
-- While a turn runs, the send button becomes a stop button: the turn is aborted, nothing of it is saved, and its message goes back into the input
-- Long conversations stay within a token budget: earlier turns are summarized, and an "整理较早的对话" step appears in the process steps when that happens
-- 展开的对话面板从右下角（收起时提问栏的位置）缩放上移进入，250 ms；收起后提问栏同样从右下角出现
-- 刚发送的问题从右下角弹入；流式回答在第一个字到达时上移淡入。回答完成后转入历史列表不再重复动画，切换会话加载的历史消息也不播放入场动画
+- 由 `entrypoints/app/App.tsx` 挂载，书签、设置、分类、标签、工作空间等 app 页面都会显示入口
+- 页内书签面板不使用本组件，而是在 `BookmarkPanel` 中自己调用 `useGlobalAgent({ active: isOpen })`，以便用回答的来源筛选面板列表
+
+---
+
+### AgentChatPanel
+
+助手入口：收起时显示 `AgentLauncherBar`，展开时显示 `AgentChatWindow`。收起后对话保持挂载，会话与运行状态不丢失。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| agent | `UseGlobalAgentReturn` | ✓ | - | `useGlobalAgent()` 的返回值 |
+| inline | `boolean` | - | `false` | 提问栏占满容器宽度（书签面板底部），否则悬浮在右下角 |
+| portalContainer | `HTMLElement` | - | - | 页内：展开的窗口挂载位置（面板外，避免被面板的 transform 限制） |
+| panelPosition | `PanelPosition` | - | - | 页内：书签面板所在侧，窗口在其旁边打开 |
+
+```tsx
+const agent = useGlobalAgent({ active: isOpen });
+<AgentChatPanel agent={agent} inline portalContainer={portalContainer} panelPosition={position} />;
+```
+
+---
+
+### AgentChatWindow
+
+固定定位的圆角窗口，内部是 `AgentChat`。app 页面在右下角，页内在书签面板旁边。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| agent | `UseGlobalAgentReturn` | ✓ | - | 窗口状态与动作 |
+| client | `HarnessClient` | ✓ | - | harness 客户端 |
+| hidden | `boolean` | ✓ | - | 收起时隐藏但保持挂载 |
+| beside | `PanelPosition` | - | - | 页内：在书签面板左/右侧打开 |
+
+```tsx
+<AgentChatWindow agent={agent} client={agent.client} hidden={!agent.isOpen} />
+```
+
+---
+
+### AgentChat
+
+把 `@pi-web/ui-react` 的 `Chat` 配成 HamHome 的样子：界面语言、深浅色（跟随最近的 `.dark` 祖先）、主题变量（`AGENT_CHAT_TOKENS` 以 `var(--background)` 等引用 HamHome 的 CSS 变量）、插槽与审批卡片。填满父元素，父元素需要有高度。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| agent | `UseGlobalAgentReturn` | ✓ | - | 窗口状态、头像状态与动作 |
+| client | `HarnessClient` | ✓ | - | harness 客户端 |
+| className | `string` | - | - | 外层容器类名 |
+
+```tsx
+<AgentChat agent={agent} client={client} className="min-h-0 flex-1" />
+```
+
+**行为说明：**
+
+- 启用会话列表（新建、切换、删除由 `Chat` 自带）；模型选择、附件和 harness 自带设置关闭，模型在 HamHome 设置页配置
+- 插槽（`AgentChatSlots.tsx`）：标题栏右侧为头像与关闭按钮；空会话显示 72 px 头像和说明，未配置模型时显示「打开 AI 设置」；每条回答下方显示 `AgentAnswerSources`，最新回答下方显示 `AgentChips`
+- 插槽在各自的 shadow root 中渲染，样式来自 `agent-chat-slots.css`（Tailwind，`@theme inline` 映射 HamHome 变量）
+- 模型输出、工具参数和工具结果一律按文本显示；harness 的 A2UI 保持关闭
+- 回答流式显示，运行中发送按钮变为停止按钮；长对话由 harness 自动压缩
+- 对话记录保存在 harness 自己的 IndexedDB（`hamhome-agent`）中；旧版本的会话不导入，见 `docs/agent-harness-migration.md`
+
+---
+
+### AgentApprovalCard
+
+高风险工具调用（`metadata.riskLevel === "high"`，如删除书签、分类、筛选器、标签组规则，归档或移入稍后阅读）前的确认卡片，作为 `Chat` 的 `renderers.approval` 使用。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| approval | `ApprovalProps["approval"]` | ✓ | - | host 给出的 `title`、`target`、`description`、`destructive`、`expiresAt` |
+| armed | `boolean` | ✓ | - | `Chat` 解锁按钮后才可点击，防止误触已在路上的点击 |
+| decide | `(decision: "allow" \| "deny") => void` | ✓ | - | 允许或拒绝 |
+
+```tsx
+export const AGENT_CHAT_RENDERERS: PartRenderers = { approval: AgentApprovalCard };
+```
+
+**行为说明：**
+
+- 标题、目标和说明由 `lib/agent/harness/approvals.ts` 的 `describeApproval` 生成（如书签标题、分类名、「永久删除，无法恢复」），按文本显示
+- 显示自动拒绝前剩余的分钟数；2 分钟无人回应时 host 自动拒绝
+- 被拒绝的调用不会执行，模型会收到拒绝结果并告知用户
+
+---
+
+### AgentAnswerSources
+
+回答下方的书签来源列表。标题和地址来自工具结果，按文本显示；只有 http/https 地址渲染为链接（新标签页打开）。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| sources | `readonly AgentSource[]` | ✓ | - | 来源（`bookmarkId`、`title`、`url`、`score?`） |
+| limit | `number` | - | `5` | 最多显示条数 |
+
+```tsx
+<AgentAnswerSources sources={sourcesOfTurn(turn)} />
+```
+
+---
+
+### AgentChips
+
+最新回答下方的建议：常用追问、打开 AI 设置，以及有来源时「复制链接」。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| chips | `readonly AgentChip[]` | ✓ | - | 由 `buildAgentChips(t, sourceCount)` 生成 |
+| onSend | `(text: string) => void` | ✓ | - | 把建议作为用户消息发送 |
+| onOpenSettings | `() => void` | ✓ | - | 打开 AI 设置 |
+| onCopyLinks | `() => Promise<boolean>` | ✓ | - | 复制来源链接，返回是否成功 |
+
+```tsx
+<AgentChips chips={buildAgentChips(t, sources.length)} onSend={send} onOpenSettings={openSettings} onCopyLinks={() => copyLinks(sources)} />
+```
 
 ---
 
 ### AgentAvatar
 
-标题栏的橙色像素机器人为 48 px，空会话提示上方为 72 px，两者共享当前会话状态。助手思考、搜索和输出回答时显示工作动画，执行失败时显示警报，默认显示睡眠动画。聚焦对话输入框时使用默认表情，失焦满 10 秒后入睡，再次聚焦会取消计时。头像通过 `followPointer` 跟随鼠标视线。头像随对话一起挂载，使用 [Aora Bot 的 CharacterMark](https://github.com/sam70361/aora-bot)。
+标题栏的橙色像素机器人（28 px），空会话提示上方为 72 px，两者共享当前会话状态：运行中显示工作动画，等待审批或运行失败显示警报，空闲一段时间后入睡。使用 [Aora Bot 的 CharacterMark](https://github.com/sam70361/aora-bot)。
 
 | Prop | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -1551,24 +1649,9 @@ import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
 <AgentAvatar state="alerting" />
 ```
 
-### AgentSessionPicker
-
-在助手名称下显示当前会话。只有一个会话时显示标题，有多个会话时通过共享 `Popover` 和 `Command` 搜索会话标题、查看更新时间并选择会话。勾选标记表示当前会话。键盘可用方向键移动、Enter 选择、Esc 收起。
-
-| Prop | 类型 | 说明 |
-| --- | --- | --- |
-| sessions | `ChatSearchSessionSummary[]` | 按显示顺序排列的会话 |
-| currentId | `string \| null` | 当前会话 ID |
-| onSelect | `(id: string) => void` | 选择会话时调用 |
-| portalContainer | `HTMLElement`（可选） | 下拉列表挂载位置 |
-
-```tsx
-<AgentSessionPicker sessions={agent.sessions} currentId={agent.currentSessionId} onSelect={agent.switchSession} />
-```
-
 ### AgentLauncherBar
 
-收起状态的胶囊提问栏。右侧常驻星光按钮，点击或按 Enter 均可提交。有问题时发起新对话，输入为空时打开当前会话。
+收起状态的胶囊提问栏。右侧常驻星光按钮，点击或按 Enter 均可提交。有问题时打开窗口并作为新对话的第一条消息发送，输入为空时打开当前会话。
 
 | Prop | 类型 | 说明 |
 | --- | --- | --- |
@@ -1580,43 +1663,9 @@ import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
 | onSubmit | `(query: string) => void` | 提交已去除首尾空白的问题 |
 
 ```tsx
-<AgentLauncherBar inline={inline} query={query} busy={isBusy}
-  onQueryChange={setQuery} onOpen={open} onSubmit={startNewConversation} />
+<AgentLauncherBar inline={inline} query={agent.launcherQuery} busy={agent.busy}
+  onQueryChange={agent.setLauncherQuery} onOpen={agent.open} onSubmit={agent.submitLauncher} />
 ```
-
----
-
-### AgentApprovalCard
-
-Inline card in the agent chat that asks the user to approve a high-risk tool call (tools whose `metadata.riskLevel` is `"high"`). Purely presentational: `useGlobalAgent()` (via `useAgentTurnProgress()`) polls the pending request and sends the decision.
-
-| Prop         | Type                       | Required | Default | Description |
-| ------------ | -------------------------- | -------- | ------- | ----------- |
-| approval     | `AgentToolApprovalRequest` | ✓        | -       | Pending request: localized `title`, `target`, `detail`, and `expiresAt` |
-| isResponding | `boolean`                  | -        | `false` | Disables both buttons while the decision is being sent |
-| onApprove    | `() => void`               | ✓        | -       | Allow the tool call |
-| onReject     | `() => void`               | ✓        | -       | Reject the tool call |
-
-**用法示例：**
-
-```tsx
-import { AgentApprovalCard } from "@/components/agent/AgentApprovalCard";
-
-{agent.pendingApproval && (
-  <AgentApprovalCard
-    approval={agent.pendingApproval}
-    isResponding={agent.isRespondingToApproval}
-    onApprove={() => void agent.respondToApproval(true)}
-    onReject={() => void agent.respondToApproval(false)}
-  />
-)}
-```
-
-**行为说明：**
-
-- Shows what will happen (e.g. "删除书签"), the readable target (bookmark title, category name), and consequences such as "永久删除，无法恢复"
-- Displays the remaining minutes before the request is rejected automatically
-- A rejected call is not executed; the matching process step shows a "not approved" failure and the agent tells the user it was cancelled
 
 ---
 
@@ -3528,49 +3577,39 @@ Dialog on the Workspaces page shown when restoring a workspace would go over the
 
 ### useGlobalAgent
 
-全局插件 Agent Hook，封装右下角浮窗所需的多轮会话、session 切换、执行状态、过程步骤、书签来源和 background service 调用。内部通过 `globalAgentService` 使用 `@hamhome/agent` 的 skill/tool loop，实现插件功能问答、功能详情读取、安全配置修改、页面打开、书签搜索和数据查询。
+助手窗口所需的一切：harness 客户端、窗口状态、最新回答的来源和建议动作。在页内书签面板等同时需要来源的地方调用，并把结果交给 `AgentChatPanel`。
+
+**参数：**
+
+| Param | Type | Default | Description |
+| --- | --- | --- | --- |
+| options.active | `boolean` | `true` | 页内：只在面板打开时连接 content-script 客户端，关闭时断开 |
 
 **返回值：**
 
-| Property             | Type                                      | Description            |
-| -------------------- | ----------------------------------------- | ---------------------- |
-| query                | `string`                                  | 输入框文本             |
-| setQuery             | `(query: string) => void`                 | 设置输入框文本         |
-| messages             | `ChatMessage[]`                           | 对话历史               |
-| currentAnswer        | `string`                                  | 当前正在模拟输出的回答 |
-| currentSteps         | `AgentProcessStep[]`                      | 当前回答的执行过程     |
-| status               | `AISearchStatus`                          | Agent 状态             |
-| error                | `string \| null`                          | 错误信息               |
-| sources              | `Source[]`                                | 当前回答的书签来源     |
-| suggestions          | `Suggestion[]`                            | 后续建议               |
-| sessions             | `ChatSearchSessionSummary[]`              | 可切换的会话列表       |
-| currentSessionId     | `string \| null`                          | 当前会话 ID            |
-| isOpen               | `boolean`                                 | 浮窗是否展开           |
-| open / close         | `() => void`                              | 展开或关闭浮窗         |
-| submit               | `() => Promise<void>`                     | 发送当前输入           |
-| sendSuggestion       | `(suggestion: Suggestion) => Promise<void>` | 发送建议动作         |
-| clearConversation    | `() => Promise<void>`                     | 清空当前会话           |
-| switchSession        | `(sessionId: string) => Promise<void>`    | 切换会话               |
-| createSession        | `() => Promise<void>`                     | 新建会话               |
-| deleteSession        | `(sessionId: string) => Promise<void>`    | 删除会话               |
-
-**ChatMessage 过程字段：**
-
-```ts
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  timestamp: number;
-  sources?: Source[];
-  steps?: AgentProcessStep[];
-}
-```
+| Property | Type | Description |
+| --- | --- | --- |
+| client | `HarnessClient \| null` | 页内未激活时为 `null` |
+| sources | `AgentSource[]` | 当前会话最新回答的书签来源 |
+| isOpen / open / close | `boolean` / `() => void` | 窗口状态 |
+| launcherQuery / setLauncherQuery | `string` / `(query: string) => void` | 收起态提问栏草稿 |
+| submitLauncher | `(text: string) => void` | 打开窗口并以该文本开始新对话 |
+| chatRef | `RefObject<ChatHandle \| null>` | 传给 `Chat` 的 ref |
+| onStateChange / chatState | `(state: ChatState) => void` / `ChatState` | 对话运行状态 |
+| busy | `boolean` | 是否正在运行 |
+| avatarState | `AgentAvatarState` | 头像状态（工作、警报、睡眠） |
+| onFocus / onBlur | `() => void` | 输入活动，用于头像入睡计时 |
+| openSettings | `() => void` | 打开设置页的 AI 标签 |
+| copyLinks | `(sources: readonly AgentSource[]) => Promise<boolean>` | 复制来源链接 |
 
 **用法示例：**
 
 ```tsx
-const { messages, currentSteps, submit } = useGlobalAgent();
+const agent = useGlobalAgent({ active: isPanelOpen });
+<AgentChatPanel agent={agent} inline />;
 ```
+
+由 `useAgentClient`、`useAgentChatWindow`、`useAgentAnswerSources`、`useAgentChatActions` 组合而成。
 
 ---
 
@@ -4624,49 +4663,40 @@ await vectorStore.clearAll();
 
 ### Agent Services
 
-插件内 AI 能力统一收敛到 `lib/agent/services/*`，UI 与 hooks 不再直接调用旧 `aiClient`。
+插件内 AI 能力运行在 pi-web-harness 上。对话由 background 中的 harness host（`lib/agent/harness/host.ts`）提供；一次性 AI 命令是 harness task，通过 `runAgentTask(task, input, signal)`（`lib/agent/harness/run-task.ts`）调用 `client.tasks.run`。UI 与 hooks 只调用这里的服务。
 
-#### globalAgentService.runTurn
+#### Agent host（`lib/agent/harness/host.ts`）
 
-全局插件智能管理入口。该服务会创建 Browser Agent SDK agent，注册 HamHome 功能 skill 与全局工具集，并持久化多轮 session。
-
-| Property  | Type                             | Required | Description            |
-| --------- | -------------------------------- | -------- | ---------------------- |
-| input     | `ConversationalSearchTurnInput`  | ✓        | 用户消息或建议动作     |
-| sessionId | `string`                         | -        | 需要继续的对话 session |
-
-**返回值（GlobalAgentTurnResult）：**
-
-| Property     | Type                         | Description              |
-| ------------ | ---------------------------- | ------------------------ |
-| session      | `ChatSearchSessionSnapshot`  | 已保存的 session 快照    |
-| displayText  | `string`                     | 本轮展示文本             |
-| response     | `ChatSearchResponse`         | 最终回答与建议           |
-| sources      | `Source[]`                   | 可渲染的书签来源         |
-| steps        | `AgentProcessStep[]`         | skill/tool 执行过程      |
-| bookmarks    | `LocalBookmark[]`            | 本轮检索关联书签         |
-| searchResult | `SearchResult`               | 检索分数与模式信息       |
-| newState     | `ConversationalSearchSession` | 新的结构化会话状态      |
+`startAgentHost()` 在 background 启动时调用一次（`startExtensionHost`，数据库 `hamhome-agent`）。
 
 **行为说明：**
 
-- `createHamHomeFeatureSkill()` 提供插件功能总览文档，SDK 会注入 `skill_view`
-- `get_hamhome_feature_detail` 用于递进读取功能明细、配置方式和能力边界
-- `get_extension_shortcuts` 实时读取浏览器快捷键配置
-- `createGlobalAgentTools()` 提供功能清单、书签搜索、快捷键读取、数据摘要、打开插件页面和安全配置工具
-- `update_safe_plugin_settings` 只允许白名单字段；`apiKey`、`baseUrl`、`privacyDomains`、同步凭据和快捷键会被拒绝并引导用户打开设置页
-- SDK 事件会被转成 `AgentProcessStep[]`，供 `GlobalAgentLauncher` 渲染中间过程
+- 工具：`createGlobalAgentTools()` 中的功能指南、书签搜索、规则、书签、标签页工具，经 `toHostTool` 转成 harness `HostTool`；高风险工具（`riskLevel: "high"`）需要用户确认，2 分钟无响应自动拒绝
+- 搜索工具的跨轮状态（筛选条件、已看过的书签）保存在 `ToolContext.data`，按会话隔离
+- 系统提示词按界面语言选择（`buildAgentSystemPrompt`），`temperature` 0.2，`maxTurns` 10，上下文压缩使用 harness 默认值
+- 页内 content script 通过 `connectContentClient()` 连接；harness 默认拒绝 content client 修改服务商、密钥和默认模型
+- 模型来自 `pi-ai` 的四种接入：OpenAI 兼容、Anthropic 兼容、OpenAI Responses、Azure OpenAI
+- `update_safe_plugin_settings` 只允许白名单字段；`apiKey`、`baseUrl`、`privacyDomains`、同步凭据和快捷键会被拒绝；切换 `aiConfig.provider` 时，目标服务商在本设备没有 API Key 也会被拒绝
 
-**用法示例：**
+#### AI 设置与密钥（`lib/agent/harness/ai-settings.ts`）
 
-```ts
-import { globalAgentService } from "@/lib/agent";
+| Method | Description |
+| --- | --- |
+| `migrateAISettings(client)` | 每台设备执行一次：把 `sync:aiConfig` 与 `local:aiProviderConnections` 中的服务商转成 harness profile，API Key 写入 harness 密钥库后从扩展存储删除；失败时保留原值，下次启动重试 |
+| `applyAIConfig(client, config?)` | 让 harness 跟随同步的 AI 配置（profile、默认模型）；同步配置里再次出现的 API Key（旧版本设备或测试数据写入）同样移入本机密钥库 |
+| `readAIStatus(client)` | 默认模型的服务商是否已有 Key（或无需 Key），写入 `local:aiStatus` 供各页面用 `isAIConfigured()` 判断 |
 
-const result = await globalAgentService.runTurn({
-  type: "message",
-  text: "把主题改成深色，然后告诉我 AI 设置在哪里",
-});
-```
+#### providerSettingsService（`lib/agent/harness/provider-settings-service.ts`）
+
+设置页访问 harness 的入口（content script 无权调用）。
+
+| Method | Return | Description |
+| --- | --- | --- |
+| `hasKey(provider)` | `Promise<boolean>` | 密钥库是否有该服务商的 Key（不会读回 Key 本身） |
+| `saveKey(settings, apiKey)` | `Promise<void>` | 写入 Key（只保存在本设备） |
+| `clearKey(provider)` | `Promise<void>` | 删除 Key |
+| `test(settings)` | `Promise<ProbeResult>` | 用当前模型发一个小请求测试连接 |
+| `listModels(settings)` | `Promise<string[]>` | 从服务端读取模型列表 |
 
 #### bookmarkAnalysisService.analyzeBookmark
 
@@ -4683,16 +4713,15 @@ const result = await globalAgentService.runTurn({
 
 **行为说明：**
 
-- 使用统一 agent 配置工厂初始化模型
+- 常规模式运行 `analyzeBookmarkTask`（`outputSchema` 校验，失败重试一次）
 - 输出固定结构：`title`、`summary`、`category`、`tags`
-- 开启小模型兼容模式时逐字段请求；字段格式无效会单独重试一次，全部校验通过后才返回结果
+- 开启小模型兼容模式时逐字段运行 `analyzeBookmarkFieldTask`（`parse` 校验，格式无效单独重试一次），全部校验通过后才返回结果
 - 单字段提示词只包含标题和最多 3000 字符的正文，按字段提供候选名称（最多 20 个），不混入其他字段的候选或 metadata；候选名称必须能通过当前字段校验，标签候选还需出现在页面文本中
-- 小模型标签使用一行逗号分隔的 1-3 个关键词；正文不足 80 字符时只提取 1 个。重试时会告知具体校验原因，而非重复通用格式提醒
-- 小模型每次请求的输出 token 上限：标题 128、摘要 256、分类 96、标签 96，防止重复生成拖长请求；常规结构化分析和未启用小模型模式的请求不设置该上限
+- 小模型标签使用一行逗号分隔的 1-3 个关键词；正文不足 80 字符时只提取 1 个。重试时会告知具体校验原因
+- 小模型每次请求的输出 token 上限：标题 128、摘要 256、分类 96、标签 96；常规结构化分析不设置该上限
 - 批量 AI 整理在小模型模式下逐条分析，避免同时向本地模型发送多组请求
-- AI 失败时直接抛出错误，由调用方决定 UI 提示
-- 字段校验失败会明确指出字段、限制原因（如不支持的字符、长度超限、空内容、无效 JSON），并附最多 200 字符的模型响应预览；字段请求失败保留服务错误及可用的 HTTP 状态码
-- 保存面板直接展示具体错误；书签列表重新分析及批量整理的失败提示显示首条具体错误（含书签标题），并保留成功/失败计数
+- AI 未配置时抛出 `AINotConfiguredError`；AI 失败时直接抛出错误，由调用方决定 UI 提示
+- 字段校验失败会指出字段和原因（来自 harness 的 `INVALID_TASK_OUTPUT`），并附模型响应预览；字段请求失败显示为「请求失败」及服务错误
 
 **用法示例：**
 
@@ -4717,7 +4746,7 @@ const result = await bookmarkAnalysisService.analyzeBookmark({
 
 **行为说明：**
 
-- 由统一 agent 接入层发起模型请求
+- 运行 `translateTextTask`（temperature 0.1）
 - 保留 Markdown、列表和术语
 - 翻译失败时直接抛出错误，不回退原文
 
@@ -4731,20 +4760,11 @@ const translated = await translationService.translate(text, settings.language);
 
 #### categoryGenerationService.generateCategories
 
-根据用户描述生成层级分类方案。
+根据用户描述生成层级分类方案（`generateCategoriesTask`）。
 
 | Property      | Type       | Required | Description      |
 | ------------- | ---------- | -------- | ---------------- |
 | description   | `string`   | ✓        | 分类方案需求描述 |
-
-#### agentConfigService
-
-统一封装连接测试与可用模型拉取。
-
-| Method                  | Parameters                                 | Return                                   | Description      |
-| ----------------------- | ------------------------------------------ | ---------------------------------------- | ---------------- |
-| `testConnection`        | -                                          | `Promise<{ success: boolean; message: string }>` | 测试模型连通性   |
-| `listAvailableModels`   | `{ provider?, apiKey?, baseUrl? }`         | `Promise<{ models: string[]; endpoint: string }>` | 拉取远端模型列表 |
 
 ---
 
@@ -5856,7 +5876,7 @@ Agent tools for open tabs, the tab archive and Read later. `createGlobalAgentToo
 
 ### tool-approval-rules (`lib/agent/tools`)
 
-Per-call exceptions to the approval policy. The module imports no storage, so the policy stays light. `createToolApprovalPolicy` uses it in `onAsk`.
+Per-call exceptions to the approval policy. The module imports no storage, so the policy stays light. The harness host's `toolPolicy` (`decideToolCall` in `lib/agent/harness/approvals.ts`) uses it.
 
 | Method | Description |
 | --- | --- |
@@ -6444,12 +6464,17 @@ AI 配置标签页，负责大模型服务商配置、模型选择、高级参�
 | isSwitchingProvider | `boolean` | ✓ | - | 是否正在保存并切换服务商 |
 | onProviderChange | `(provider: AIProvider) => void` | ✓ | - | 保存当前输入并切换服务商 |
 | onSaveModel | `(provider: AIProvider, model: string) => void` | ✓ | - | 保存当前服务商的模型，并忽略切换后的延迟失焦事件 |
+| apiKeyConfigured | `boolean` | ✓ | - | 本设备是否已保存当前服务商的 API Key |
+| onSaveApiKey | `() => void` | ✓ | - | 把输入的 Key 存入 harness 密钥库并清空输入框 |
+| onClearApiKey | `() => void` | ✓ | - | 删除本设备保存的 Key |
 | ... | ... | ... | ... | 详见源代码 props 定义 |
 
 **行为说明：**
 
-- 支持多种 AI 提供商（OpenAI, Anthropic, Google 等）及其自定义镜像。
-- 各服务商独立保留 API Key、Base URL、模型及请求版本；切换过程中暂时禁用表单，避免不同服务商的输入互相覆盖。
+- 支持多种 AI 提供商（OpenAI, Anthropic, Google 等）及其自定义镜像；Google 通过其 OpenAI 兼容端点接入，Azure 与 OpenAI Responses 各有专门接入。
+- 各服务商独立保留 Base URL、模型及请求版本；切换过程中暂时禁用表单，避免不同服务商的输入互相覆盖。
+- API Key 由 `AIKeyField` 编辑：只写不读，保存后不再显示，只保存在本设备（harness 密钥库），不随浏览器账号同步。
+- 测试连接使用 harness 的连接测试，失败时说明原因（无法连接、Key 无效、模型不存在、跨域被拒等）。
 - 提供模型拉取（Fetch Models）功能，自动发现可用模型。
 - 包含语义搜索开关及向量索引统计信息展示。
 - 支持增量/全量索引重建及向量数据清理。
@@ -6460,6 +6485,26 @@ AI 配置标签页，负责大模型服务商配置、模型选择、高级参�
 
 ```tsx
 <AITab {...aiTabProps} />
+```
+
+---
+
+### AIKeyField
+
+AI 服务商的 API Key 输入框，只写不读：已保存的 Key 不会再显示，只提示「已保存在本设备（不显示）」，可清除。Key 只保存在本设备，不随浏览器同步。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| provider | `AIProvider` | ✓ | - | 当前服务商（Ollama 显示无需 Key） |
+| value | `string` | ✓ | - | 正在输入的 Key |
+| configured | `boolean` | ✓ | - | 本设备是否已有该服务商的 Key |
+| onChange | `(value: string) => void` | ✓ | - | 输入变化 |
+| onSave | `() => void` | ✓ | - | 失焦时保存到密钥库 |
+| onClear | `() => void` | ✓ | - | 清除已保存的 Key |
+
+```tsx
+<AIKeyField provider={aiConfig.provider} value={localApiKey} configured={apiKeyConfigured}
+  onChange={onApiKeyChange} onSave={onSaveApiKey} onClear={onClearApiKey} />
 ```
 
 ---

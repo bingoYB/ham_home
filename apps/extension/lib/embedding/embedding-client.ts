@@ -2,16 +2,18 @@
  * Embedding 客户端封装
  * 基于 OpenAI-compatible Embedding 能力
  */
-import { createEmbeddingClient, type EmbeddingClient } from "@hamhome/agent";
 import {
   EMBEDDING_PROVIDER_DEFAULTS,
-  EXTENSION_AGENT_PROVIDERS,
   getDefaultEmbeddingModel,
   getEmbeddingModelKey,
   isEmbeddingSupported as checkSupported,
-  resolveAgentProvider,
   resolveEmbeddingDimensions,
-} from "@/lib/agent";
+} from "@/lib/agent/provider-config";
+import {
+  EmbeddingHttpError,
+  requestEmbeddings,
+  type EmbeddingRequestConfig,
+} from "./embedding-request";
 import type { EmbeddingConfig } from '@/types';
 import { configStorage } from '@/lib/storage';
 import { createLogger } from '@hamhome/utils';
@@ -39,17 +41,16 @@ export class EmbeddingRateLimitError extends Error {
 }
 
 /**
- * Create the SDK embedding client for a stored embedding config.
+ * The request settings for a stored embedding config.
  */
-function createClientForConfig(config: EmbeddingConfig): EmbeddingClient {
-  return createEmbeddingClient({
-    providers: EXTENSION_AGENT_PROVIDERS,
-    provider: resolveAgentProvider(config.provider),
+function toRequestConfig(config: EmbeddingConfig): EmbeddingRequestConfig {
+  return {
+    provider: config.provider,
     apiKey: config.provider === "ollama" ? undefined : config.apiKey,
-    baseUrl: config.baseUrl || EMBEDDING_PROVIDER_DEFAULTS[config.provider]?.baseUrl,
+    baseUrl: config.baseUrl || EMBEDDING_PROVIDER_DEFAULTS[config.provider]?.baseUrl || "",
     model: config.model || getDefaultEmbeddingModel(config.provider),
     dimensions: resolveEmbeddingDimensions(config),
-  });
+  };
 }
 
 /**
@@ -58,14 +59,12 @@ function createClientForConfig(config: EmbeddingConfig): EmbeddingClient {
  */
 class ExtensionEmbeddingClient {
   private config: EmbeddingConfig | null = null;
-  private client: EmbeddingClient | null = null;
 
   /**
    * 加载配置
    */
   async loadConfig(): Promise<EmbeddingConfig> {
     this.config = await configStorage.getEmbeddingConfig();
-    this.client = null; // 重置客户端
     return this.config;
   }
 
@@ -98,13 +97,9 @@ class ExtensionEmbeddingClient {
     return isEmbeddingSupported(this.config.provider);
   }
 
-  /**
-   * 获取或创建客户端
-   */
-  private getClient(): EmbeddingClient {
+  private requestConfig(): EmbeddingRequestConfig {
     if (!this.config) throw new Error('EmbeddingClient not configured');
-    this.client ??= createClientForConfig(this.config);
-    return this.client;
+    return toRequestConfig(this.config);
   }
 
   /**
@@ -136,7 +131,8 @@ class ExtensionEmbeddingClient {
     }
 
     try {
-      return await this.getClient().embed(text);
+      const [vector] = await requestEmbeddings(this.requestConfig(), [text]);
+      return vector;
     } catch (error) {
       // 检测限流错误
       if (this.isRateLimitError(error)) {
@@ -163,7 +159,7 @@ class ExtensionEmbeddingClient {
     }
 
     try {
-      return await this.getClient().embedMany(texts);
+      return await requestEmbeddings(this.requestConfig(), texts);
     } catch (error) {
       // 检测限流错误
       if (this.isRateLimitError(error)) {
@@ -190,12 +186,11 @@ class ExtensionEmbeddingClient {
     }
 
     try {
-      const result = await this.getClient().testConnection();
-      return {
-        success: result.success,
-        error: result.success ? undefined : result.error || result.message,
-        dimensions: result.dimensions,
-      };
+      const [vector] = await requestEmbeddings(this.requestConfig(), ["connection test"]);
+      if (!vector?.length) {
+        return { success: false, error: 'Embedding service returned an empty vector.' };
+      }
+      return { success: true, dimensions: vector.length };
     } catch (error) {
       return {
         success: false,
@@ -208,6 +203,7 @@ class ExtensionEmbeddingClient {
    * 检测是否为限流错误
    */
   private isRateLimitError(error: unknown): boolean {
+    if (error instanceof EmbeddingHttpError) return error.status === 429;
     if (error instanceof Error) {
       const message = error.message.toLowerCase();
       return message.includes('rate limit') || message.includes('429') || message.includes('too many requests');
@@ -219,6 +215,9 @@ class ExtensionEmbeddingClient {
    * 从错误中提取重试时间
    */
   private extractRetryAfter(error: unknown): number | undefined {
+    if (error instanceof EmbeddingHttpError && error.retryAfterSeconds !== undefined) {
+      return error.retryAfterSeconds;
+    }
     if (error instanceof Error) {
       const match = error.message.match(/retry after (\d+)/i);
       if (match) {

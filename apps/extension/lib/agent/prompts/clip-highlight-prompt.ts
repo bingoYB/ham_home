@@ -4,7 +4,7 @@
  * 文字剪藏在保存面板上没有标题与摘要输入，因此只产出分类与标签。
  */
 import { z } from "zod";
-import type { JsonSchema } from "@hamhome/agent";
+import type { JsonSchema } from "../tools/tool-types";
 import type { LocalCategory } from "@/types";
 import {
   buildCategoryContext,

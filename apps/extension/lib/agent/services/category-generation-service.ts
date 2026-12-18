@@ -1,12 +1,15 @@
 import { z } from "zod";
-import type { AgentCommand, JsonSchema } from "@hamhome/agent";
+import type { TaskDefinition } from "@pi-web/runtime-host";
 import type { AIGeneratedCategory, Language } from "@/types";
+import { readAIPreferences } from "../ai-preferences";
 import { getAgentErrorMessage } from "../errors";
-import { createExtensionAgent } from "../factory";
+import { runAgentTask } from "../harness/run-task";
+import type { JsonSchema } from "../tools/tool-types";
 
 interface GenerateCategoriesInput {
   language: Language;
   description: string;
+  temperature?: number;
 }
 
 type GeneratedCategoryOutput = {
@@ -69,16 +72,23 @@ function buildCategoryGenerationSystemPrompt(language: Language): string {
     : "You are HamHome's category system design assistant. Generate a practical hierarchical category scheme for bookmark management with clear non-duplicated names and shallow depth.";
 }
 
-const generateCategoriesCommand: AgentCommand<
+/** Harness task: a bookmark category tree from the user's description. */
+export const generateCategoriesTask: TaskDefinition<
   GenerateCategoriesInput,
   CategoryGenerationOutput
 > = {
   name: "generateCategories",
   description: "Generate a bookmark category tree.",
   outputSchema: generatedCategoryListOutputSchema,
-  maxIterations: 1,
-  prompt: ({ language, description }) =>
-    `language: ${language}\n\ndescription:\n${description}`,
+  prepare: ({ language, description, temperature }) => ({
+    systemPrompt: buildCategoryGenerationSystemPrompt(language),
+    prompt: `language: ${language}
+
+description:
+${description}`,
+    temperature: temperature ?? 0.4,
+    retries: 1,
+  }),
 };
 
 function normalizeGeneratedCategory(
@@ -95,17 +105,14 @@ function normalizeGeneratedCategory(
 
 class CategoryGenerationService {
   async generateCategories(description: string): Promise<AIGeneratedCategory[]> {
-    const { agent, config } = await createExtensionAgent();
+    const { language, temperature } = await readAIPreferences();
 
     try {
-      const { output } = await agent.commands.run(
-        generateCategoriesCommand,
-        { language: config.language, description },
-        {
-          systemPrompt: buildCategoryGenerationSystemPrompt(config.language),
-          temperature: config.temperature ?? 0.4,
-        },
-      );
+      const output = await runAgentTask(generateCategoriesTask, {
+        language,
+        description,
+        temperature,
+      });
 
       return generatedCategoryListSchema
         .parse(output)

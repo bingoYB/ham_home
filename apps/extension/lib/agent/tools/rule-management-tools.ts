@@ -1,4 +1,4 @@
-import type { AgentTool } from "@hamhome/agent";
+import type { AgentToolDefinition as AgentTool } from "./tool-types";
 import { configStorage, tabGroupRulesStorage } from "@/lib/storage";
 import type {
   CustomFilter,

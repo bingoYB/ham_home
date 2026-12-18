@@ -4,7 +4,7 @@
  * 来源页信息只作为辅助上下文，不能喧宾夺主。
  */
 import { z } from "zod";
-import type { JsonSchema } from "@hamhome/agent";
+import type { JsonSchema } from "../tools/tool-types";
 import type { LocalCategory } from "@/types";
 import {
   buildCategoryContext,

@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getFavicon } from "@hamhome/utils";
+import { isAIConfigured } from "@/lib/agent/ai-status";
 import { bookmarkStorage, configStorage } from "@/lib/storage";
 import { containsPrivateContent, isNonBookmarkableUrl } from "@/lib/privacy";
 import { extractPageContent } from "@/utils/page-extract";
@@ -55,15 +56,6 @@ export interface UseInPageSaveResult {
 const SAVED_TOAST_DURATION = 1600;
 /** 无法保存提示的展示时长 */
 const ERROR_TOAST_DURATION = 4000;
-
-/** AI 是否已完成配置（与 useSavePanel 中的判断保持一致） */
-function isAIConfigured(config: {
-  provider: string;
-  baseUrl?: string;
-  apiKey?: string;
-}): boolean {
-  return config.provider === "ollama" ? !!config.baseUrl : !!config.apiKey;
-}
 
 export function useInPageSave(): UseInPageSaveResult {
   const [phase, setPhase] = useState<InPageSavePhase>("idle");
@@ -143,9 +135,10 @@ export function useInPageSave(): UseInPageSaveResult {
           trigger?.clip,
         );
 
-        const [bookmark, aiConfig] = await Promise.all([
+        const [bookmark, aiConfig, aiReady] = await Promise.all([
           bookmarkStorage.getBookmarkByUrl(content.url),
           configStorage.getAIConfig(),
+          isAIConfigured(),
         ]);
 
         if (!isCurrent()) return;
@@ -169,7 +162,7 @@ export function useInPageSave(): UseInPageSaveResult {
         const willAnalyze =
           !bookmark &&
           !content.isPrivate &&
-          isAIConfigured(aiConfig) &&
+          aiReady &&
           hasAnalyzableSubject &&
           imageAnalysisAllowed;
 

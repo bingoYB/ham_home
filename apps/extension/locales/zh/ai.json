@@ -62,27 +62,26 @@
     "entry": "Agent",
     "open": "打开全局助手",
     "title": "HamHome Agent",
-    "newSession": "新对话",
-    "deleteSession": "删除对话",
-    "sessionSelect": "切换对话",
     "close": "关闭",
     "empty": "可以问我插件功能、书签内容、数据统计，也可以让我调整安全配置项。",
-    "searchSessions": "搜索会话…",
     "placeholder": "问插件功能、配置项或书签...",
     "send": "发送",
-    "stop": "停止生成",
-    "process": "执行过程",
     "sources": "相关书签",
-    "status": {
-      "thinking": "Agent 思考中...",
-      "searching": "Agent 处理中...",
-      "writing": "Agent 整理回答中..."
-    },
     "approval": {
       "title": "需要你的确认",
       "approve": "允许",
       "reject": "拒绝",
       "timeoutHint": "{{minutes}} 分钟内未确认将自动取消"
+    },
+    "noModel": "还没有配置 AI 模型。先到设置里选择服务商并填写 API Key，再回来提问。",
+    "openSettings": "打开 AI 设置",
+    "suggestions": {
+      "label": "建议",
+      "features": "列出插件功能",
+      "settings": "打开 AI 设置",
+      "recent": "搜索最近保存的书签",
+      "copyLinks": "复制全部链接",
+      "copied": "已复制"
     }
   },
   "settings": {

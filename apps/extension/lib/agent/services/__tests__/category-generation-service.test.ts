@@ -1,19 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { validateStrictJsonSchema, type JsonSchema } from "@hamhome/agent";
 
 const mocks = vi.hoisted(() => ({
-  runCommand: vi.fn(),
+  run: vi.fn(),
 }));
 
-vi.mock("../../factory", () => ({
-  createExtensionAgent: vi.fn(async () => ({
-    agent: { commands: { run: mocks.runCommand } },
-    config: {
-      language: "zh",
-      temperature: 0.4,
-      rawConfig: { enabled: true, apiKey: "test-key", model: "test-model" },
-    },
-  })),
+vi.mock("../../harness/run-task", () => ({ runAgentTask: mocks.run }));
+vi.mock("../../ai-preferences", () => ({
+  readAIPreferences: vi.fn(async () => ({ language: "zh", temperature: undefined })),
 }));
 
 describe("CategoryGenerationService", () => {
@@ -21,28 +14,28 @@ describe("CategoryGenerationService", () => {
     vi.clearAllMocks();
   });
 
-  it("uses an OpenAI-compatible strict recursive output schema", async () => {
-    mocks.runCommand.mockResolvedValue({
-      output: {
-        categories: [
-          {
-            name: "开发",
-            icon: null,
-            children: [
-              { name: "前端", icon: "code", children: null },
-            ],
-          },
-        ],
-      },
+  it("asks the harness task for a strict recursive category tree", async () => {
+    mocks.run.mockResolvedValue({
+      categories: [
+        {
+          name: "开发",
+          icon: null,
+          children: [{ name: "前端", icon: "code", children: null }],
+        },
+      ],
     });
 
-    const { categoryGenerationService } = await import("../category-generation-service");
+    const { categoryGenerationService, generateCategoriesTask } = await import(
+      "../category-generation-service"
+    );
     const result = await categoryGenerationService.generateCategories("开发分类");
-    const [command, input, options] = mocks.runCommand.mock.calls[0];
-    const outputSchema = command.outputSchema as JsonSchema;
+    const [task, input] = mocks.run.mock.calls[0];
+    const request = await generateCategoriesTask.prepare(input, {
+      signal: new AbortController().signal,
+    });
 
-    expect(() => validateStrictJsonSchema(outputSchema)).not.toThrow();
-    expect(outputSchema).toMatchObject({
+    expect(task).toBe(generateCategoriesTask);
+    expect(generateCategoriesTask.outputSchema).toMatchObject({
       required: ["categories"],
       additionalProperties: false,
       $defs: {
@@ -52,9 +45,9 @@ describe("CategoryGenerationService", () => {
         },
       },
     });
-    expect(command.prompt(input, {})).toBe("language: zh\n\ndescription:\n开发分类");
-    expect(options).toMatchObject({ temperature: 0.4 });
-    expect(options.systemPrompt).toContain("分类体系设计助手");
+    expect(request.prompt).toBe("language: zh\n\ndescription:\n开发分类");
+    expect(request.temperature).toBe(0.4);
+    expect(request.systemPrompt).toContain("分类体系设计助手");
     expect(result).toEqual([
       {
         name: "开发",
