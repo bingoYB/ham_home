@@ -45,6 +45,10 @@ test-results/
 .last-run.json
 # Local verification screenshots
 /output/
+# The extension's local outputs: results, verification screenshots, store
+# images. The README's screenshots stay tracked.
+apps/extension/output/*
+!apps/extension/output/screenshots/
 
 # CodeGraph runtime file (missing from the tool's own .codegraph/.gitignore)
 .codegraph/daemon.pid
