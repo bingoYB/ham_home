@@ -109,7 +109,7 @@ test.describe("LIB 书签库核心流程", () => {
 
     const page = await openAppPage(context, extensionId, "all");
 
-    await page.getByPlaceholder(/关键词|搜索|Search/).fill("OpenAI");
+    await page.getByPlaceholder(/关键词|搜索|Search/).filter({ visible: true }).fill("OpenAI");
     await expect(page.getByText("OpenAI Docs")).toBeVisible();
     await expect(page.getByText("React Docs")).toBeHidden();
     await attachStepScreenshot(page, testInfo, "LIB-002-关键词筛选");

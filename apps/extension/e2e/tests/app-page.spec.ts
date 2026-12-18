@@ -32,7 +32,13 @@ test.describe("扩展主页面 app.html", () => {
       return chrome.storage.sync.get(["aiConfig", "embeddingConfig", "settings"]);
     });
 
-    expect(config.aiConfig).toEqual(E2E_EXTENSION_CONFIG.aiConfig);
+    // The background moves the API key into the agent harness vault on this
+    // device, so synced storage keeps every field but the key.
+    const { apiKey: _key, ...syncedAIConfig } = E2E_EXTENSION_CONFIG.aiConfig;
+    await expect.poll(async () => (await page.evaluate(() => chrome.storage.sync.get("aiConfig"))).aiConfig)
+      .toEqual(syncedAIConfig);
+    await expect.poll(async () => (await page.evaluate(() => chrome.storage.local.get("aiStatus"))).aiStatus?.configured)
+      .toBe(true);
     expect(config.embeddingConfig).toEqual(E2E_EXTENSION_CONFIG.embeddingConfig);
     expect(config.settings).toMatchObject(e2eVariant.settings);
   });

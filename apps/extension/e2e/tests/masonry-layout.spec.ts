@@ -145,7 +145,7 @@ test.describe("LIB 瀑布流布局", () => {
 
     // 筛选会让同一个索引换成另一条数据，按索引缓存的高度必须一起作废
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByPlaceholder(/关键词|搜索|Search/).fill("Masonry Item 1");
+    await page.getByPlaceholder(/关键词|搜索|Search/).filter({ visible: true }).fill("Masonry Item 1");
     await expect(page.getByText("Masonry Item 1", { exact: true })).toBeVisible();
     await page.waitForTimeout(800);
 
@@ -155,7 +155,7 @@ test.describe("LIB 瀑布流布局", () => {
     expect(filtered.overlaps).toEqual([]);
 
     // 清空筛选后回到完整列表，同样不能沿用筛选期间的高度
-    await page.getByPlaceholder(/关键词|搜索|Search/).fill("");
+    await page.getByPlaceholder(/关键词|搜索|Search/).filter({ visible: true }).fill("");
     await expect(page.getByText("Masonry Item 0", { exact: true })).toBeVisible();
     await page.waitForTimeout(800);
 

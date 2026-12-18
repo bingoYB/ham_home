@@ -118,11 +118,15 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
   只打包四种模型接入就有约 770 KB（gzip 196 KB），只保留 OpenAI 兼容一种也有约 499 KB（gzip 120 KB）；host 本身约 150 KB（gzip 47 KB）。
 - 设置变更是异步应用到 harness 的：background 按写入顺序依次应用 `sync:aiConfig`，并在 `local:aiStatus.endpoint` 写出当前生效的地址。
   改完地址后立刻（约百毫秒内）发起的任务可能仍用旧地址；e2e 的 `pointAiConfigToMock` 会等 `endpoint` 生效。
+  `aiStatus` 的刷新互不重叠（`createAIStatusRefresher`）：刷新进行中又收到变更时，结束后再读一次，旧的读取结果不会覆盖新的。
 
 ## 6. 验证结果
 
-- 单元测试 85 个文件 / 660 个用例通过；`tsc --noEmit` 通过；Chrome、Firefox 构建通过。
+- 单元测试 85 个文件 / 662 个用例通过；`tsc --noEmit` 通过；Chrome、Firefox 构建通过。
 - `pnpm lint` 只有 `apps/web` 的 `next lint` 失败（Next 16 已移除该命令，main 上同样失败）；扩展本身没有 lint 任务。
-- e2e（Chromium）：助手、AI 设置、页内保存、小模型模式等相关用例已按新界面更新。
+- e2e（Chromium）全量 89 个通过，2 个按环境变量跳过（WebDAV 账号、桌面自动分组）。
+  助手、AI 设置、页内保存、小模型模式等用例已按新界面和“Key 不进同步存储”更新。
+  另修了两个与时序有关的旧用例：画廊用例改为直接滚动画廊的滚动容器（卡片可能在滚动中被卸载）；
+  拼音搜索用例在移动鼠标前先等边缘按钮挂载（与其他面板用例一致）。
 - 浏览器实测（Chrome 155 通过 CDP 加载扩展，Firefox 159 通过远程调试协议安装临时附加组件），使用脚本化的 OpenAI 兼容模拟端点：
   Key 进入 vault 且离开同步存储、扩展页对话、页内书签面板对话（content-script 客户端）、一次工具确认后执行删除、一次页内保存的书签分析任务，全部通过。

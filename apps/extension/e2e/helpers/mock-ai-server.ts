@@ -128,10 +128,14 @@ export async function pointAiConfigToMock(worker: Worker, baseUrl: string): Prom
   // The background applies the config to the agent harness asynchronously;
   // wait until the harness sends requests to the mock.
   const deadline = Date.now() + 10_000;
+  let endpoint: unknown;
   while (
-    (await worker.evaluate(async () => (await chrome.storage.local.get("aiStatus")).aiStatus?.endpoint)) !== baseUrl
+    (endpoint = await worker.evaluate(async () => (await chrome.storage.local.get("aiStatus")).aiStatus?.endpoint)) !==
+    baseUrl
   ) {
-    if (Date.now() > deadline) throw new Error("[e2e] the agent harness did not pick up the mock endpoint");
+    if (Date.now() > deadline) {
+      throw new Error(`[e2e] the agent harness did not pick up the mock endpoint (last seen: ${String(endpoint)})`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }

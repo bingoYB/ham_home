@@ -26,6 +26,9 @@ test("LIB-012 视觉画廊仅挂载附近的行，换列和筛选后仍能访问
   const page = await openAppPage(context, extensionId);
   await page.getByTitle(t("视觉画廊", "Visual Gallery")).click();
   const cards = page.locator("#main-content article");
+  // Scroll the gallery's own viewport, not through a card: the gallery can
+  // unmount a card between locating it and running the scroll.
+  const viewport = page.locator("#main-content [data-radix-scroll-area-viewport]", { has: page.locator("article") }).last();
   const first = page.getByRole("heading", { name: bookmarks[0].title, exact: true });
   const last = page.getByRole("heading", { name: bookmarks[1002].title, exact: true });
   await expect(first).toBeInViewport();
@@ -37,9 +40,8 @@ test("LIB-012 视觉画廊仅挂载附近的行，换列和筛选后仍能访问
   for (const width of [1440, 930, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(async () => {
-      await cards.first().evaluate((card) => {
-        const viewport = card.closest("[data-radix-scroll-area-viewport]")!;
-        viewport.scrollTop = viewport.scrollHeight;
+      await viewport.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
       });
       return last.count();
     }).toBe(1);
@@ -48,8 +50,8 @@ test("LIB-012 视觉画廊仅挂载附近的行，换列和筛选后仍能访问
     expect(await cards.count()).toBeLessThan(60);
   }
 
-  await cards.first().evaluate((card) => {
-    card.closest("[data-radix-scroll-area-viewport]")!.scrollTop = 0;
+  await viewport.evaluate((element) => {
+    element.scrollTop = 0;
   });
   await expect(first).toBeInViewport();
   await expect(cards.first().getByRole("checkbox")).toBeChecked();

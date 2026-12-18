@@ -36,9 +36,12 @@ test("主库和页内书签面板支持元数据拼音搜索", async ({
     route.fulfill({ contentType: "text/html", body: "<h1>Pinyin search test</h1>" }),
   );
   await host.goto(hostUrl);
+  const panelTrigger = host.getByTitle(t("打开书签面板", "Bookmark panel"));
+  // The trigger shows on a mouse move after the content UI has mounted.
+  await expect(panelTrigger).toBeAttached();
   await host.bringToFront();
   await host.mouse.move(2, 120);
-  await host.getByTitle(t("打开书签面板", "Bookmark panel")).click();
+  await panelTrigger.click();
   const panel = host.locator('[data-slot="bookmark-panel"]');
 
   const surfaces = [library.locator("#main-content"), panel];
