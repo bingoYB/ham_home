@@ -27,6 +27,12 @@ const BESIDE_PLACEMENT: Record<PanelPosition, string> = {
 
 /**
  * HamHome's assistant window: a fixed, rounded box with the chat inside.
+ *
+ * Collapsed, the window is invisible and inert but keeps its layout
+ * (`visibility: hidden`, not `display: none`): the chat measures itself
+ * while collapsed, such as the composer growing to fit its text when the
+ * launcher bar hands a message over, and those sizes must be right when the
+ * window opens.
  */
 export function AgentChatWindow({ agent, client, hidden, beside }: AgentChatWindowProps) {
   return (
@@ -34,15 +40,18 @@ export function AgentChatWindow({ agent, client, hidden, beside }: AgentChatWind
       className={cn(
         "fixed z-50",
         beside ? BESIDE_PLACEMENT[beside] : PAGE_PLACEMENT,
-        hidden && "hidden",
+        hidden && "invisible pointer-events-none",
       )}
       data-slot="agent-chat-window"
+      aria-hidden={hidden || undefined}
+      inert={hidden}
     >
       <div
         className={cn(
           "flex h-[min(660px,calc(100vh-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background",
           "shadow-[0_0_40px_rgba(0,0,0,0.1)] ring-1 ring-black/5 dark:shadow-[0_0_40px_rgba(255,255,255,0.05)] dark:ring-white/10",
-          "animate-in fade-in-0 slide-in-from-bottom-4 zoom-in-[0.96] duration-250",
+          // Applied on each opening, so the opening animation plays every time.
+          !hidden && "animate-in fade-in-0 slide-in-from-bottom-4 zoom-in-[0.96] duration-250",
           beside === "left" ? "origin-bottom-left" : "origin-bottom-right",
         )}
       >

@@ -1548,7 +1548,7 @@ const agent = useGlobalAgent({ active: isOpen });
 | --- | --- | --- | --- | --- |
 | agent | `UseGlobalAgentReturn` | ✓ | - | 窗口状态与动作 |
 | client | `HarnessClient` | ✓ | - | harness 客户端 |
-| hidden | `boolean` | ✓ | - | 收起时隐藏但保持挂载 |
+| hidden | `boolean` | ✓ | - | 收起时不可见、不可操作（`visibility: hidden` + `inert`），但保持挂载和布局，打开时输入框等尺寸正确 |
 | beside | `PanelPosition` | - | - | 页内：在书签面板左/右侧打开 |
 
 ```tsx

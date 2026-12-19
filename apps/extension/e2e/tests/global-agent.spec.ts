@@ -79,6 +79,15 @@ test.describe("全局助手（pi-web-harness）", () => {
     await expect(stop).toHaveCount(0);
     await attachStepScreenshot(page, testInfo, "AGENT-001-回答完成");
 
+    // The composer sized itself while the window was still collapsed; it must
+    // still fit a line, or its placeholder is cut off.
+    const composerFitsALine = () =>
+      page.getByTestId("prompt").evaluate((field) => {
+        const style = getComputedStyle(field);
+        return field.getBoundingClientRect().height >= parseFloat(style.lineHeight || style.fontSize);
+      });
+    await expect.poll(composerFitsALine).toBe(true);
+
     const sent = mockAi.requests.find((request) => JSON.stringify(request.body.messages).includes(question));
     expect(sent?.body.stream).toBe(true);
 
