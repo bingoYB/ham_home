@@ -30,6 +30,49 @@ function withoutKey<T extends { apiKey?: string }>(value: T): Omit<T, "apiKey"> 
   return rest;
 }
 
+/** A stored value as text, the same whatever the order of its keys. */
+function canonical(value: unknown): string | undefined {
+  return JSON.stringify(value ?? null, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item,
+  );
+}
+
+/** How long to wait for the change event of a write before going on without it. */
+const CHANGE_EVENT_WAIT_MS = 2_000;
+
+/**
+ * Write the synced AI config back without its key. `read` is the config as
+ * read from storage. Storage has no compare-and-set, so a write that lands
+ * between that read and this write (the settings page, another device) would
+ * be lost. The change event of this write names the value it replaced: when
+ * that is not what was read, it is put back.
+ */
+async function storeWithoutKey(read: LegacyAIConfig): Promise<void> {
+  const stripped = withoutKey(read);
+  let stop: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const replaced = new Promise<{ value: LegacyAIConfig | null } | null>((resolve) => {
+    stop = storage.watch<LegacyAIConfig>(AI_CONFIG_KEY, (next, previous) => {
+      if (canonical(next) === canonical(stripped)) resolve({ value: previous });
+    });
+    timer = setTimeout(() => resolve(null), CHANGE_EVENT_WAIT_MS);
+  });
+  try {
+    await storage.setItem(AI_CONFIG_KEY, stripped);
+    const change = await replaced;
+    if (change && canonical(change.value) !== canonical(read)) {
+      logger.warn("An AI config written while its key was being removed is put back");
+      if (change.value) await storage.setItem(AI_CONFIG_KEY, change.value);
+      else await storage.removeItem(AI_CONFIG_KEY);
+    }
+  } finally {
+    stop?.();
+    clearTimeout(timer);
+  }
+}
+
 async function putProfile(
   client: SettingsClient,
   settings: ProviderSettings,
@@ -77,7 +120,7 @@ export async function migrateAISettings(client: SettingsClient): Promise<void> {
       providerId: config.provider,
       modelId: config.model?.trim() || getDefaultModel(config.provider),
     });
-    await storage.setItem(AI_CONFIG_KEY, withoutKey(config));
+    await storeWithoutKey(config);
   }
 
   const keptConnections = Object.fromEntries(
@@ -114,7 +157,7 @@ export async function applyAIConfig(client: SettingsClient, config?: AIConfig | 
     // Strip it from the config as stored now, unless a newer write replaced it.
     const latest = await storage.getItem<LegacyAIConfig>(AI_CONFIG_KEY);
     if (latest && latest.provider === stored.provider && latest.apiKey === stored.apiKey) {
-      await storage.setItem(AI_CONFIG_KEY, withoutKey(latest));
+      await storeWithoutKey(latest);
     }
   }
   const modelId = stored.model?.trim() || getDefaultModel(stored.provider);

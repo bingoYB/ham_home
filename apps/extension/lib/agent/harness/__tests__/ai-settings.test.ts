@@ -1,12 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderInfo, ProviderProfile } from "@pi-web/protocol";
+import type { AIConfig } from "@/types";
 
-const state = vi.hoisted(() => ({ items: new Map<string, unknown>() }));
+type Watcher = (next: unknown, previous: unknown) => void;
+const state = vi.hoisted(() => ({
+  items: new Map<string, unknown>(),
+  watchers: new Map<string, Set<(next: unknown, previous: unknown) => void>>(),
+  // A write that lands right after the next read of a key, before its reader writes.
+  afterRead: new Map<string, unknown>(),
+}));
 const clone = <T,>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+/** Like WXT storage: change events come after the write, with the replaced value. */
+async function write(key: string, value: unknown) {
+  const previous = clone(state.items.get(key) ?? null);
+  if (value === null) state.items.delete(key);
+  else state.items.set(key, clone(value));
+  const next = clone(value);
+  queueMicrotask(() => state.watchers.get(key)?.forEach((watcher) => watcher(next, previous)));
+}
 vi.stubGlobal("storage", {
-  getItem: async (key: string) => clone(state.items.get(key) ?? null),
-  setItem: async (key: string, value: unknown) => {
-    state.items.set(key, clone(value));
+  getItem: async (key: string) => {
+    const value = clone(state.items.get(key) ?? null);
+    if (state.afterRead.has(key)) {
+      const later = state.afterRead.get(key);
+      state.afterRead.delete(key);
+      await write(key, later);
+    }
+    return value;
+  },
+  setItem: write,
+  removeItem: (key: string) => write(key, null),
+  watch: (key: string, watcher: Watcher) => {
+    const watchers = state.watchers.get(key) ?? new Set();
+    watchers.add(watcher);
+    state.watchers.set(key, watchers);
+    return () => watchers.delete(watcher);
   },
 });
 
@@ -50,7 +78,10 @@ function createClient(options: { failCredential?: boolean } = {}) {
 }
 
 describe("migrateAISettings", () => {
-  beforeEach(() => state.items.clear());
+  beforeEach(() => {
+    state.items.clear();
+    state.afterRead.clear();
+  });
 
   it("moves every stored key into the vault and out of extension storage", async () => {
     state.items.set("sync:aiConfig", {
@@ -117,7 +148,10 @@ describe("migrateAISettings", () => {
 });
 
 describe("applyAIConfig and readAIStatus", () => {
-  beforeEach(() => state.items.clear());
+  beforeEach(() => {
+    state.items.clear();
+    state.afterRead.clear();
+  });
 
   it("follows a config synced from another device, without a key", async () => {
     const { client } = createClient();
@@ -169,6 +203,20 @@ describe("applyAIConfig and readAIStatus", () => {
     expect(keys.get("openai")).toBe("sk-late");
     expect(state.items.get("sync:aiConfig")).not.toHaveProperty("apiKey");
     await expect(readAIStatus(client)).resolves.toMatchObject({ configured: true });
+  });
+
+  it("puts back a config written between reading the key and removing it", async () => {
+    const legacy = { provider: "openai", apiKey: "sk-late", model: "gpt-4o" };
+    state.items.set("sync:aiConfig", legacy);
+    // The settings page saves a newer config just after the background reads the old one.
+    const newer = { provider: "deepseek", model: "deepseek-chat" };
+    state.afterRead.set("sync:aiConfig", newer);
+    const { client, keys } = createClient();
+
+    await applyAIConfig(client, legacy as AIConfig);
+
+    expect(keys.get("openai")).toBe("sk-late");
+    expect(state.items.get("sync:aiConfig")).toEqual(newer);
   });
 
   it("drops an empty legacy key without touching the vault", async () => {

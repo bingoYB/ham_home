@@ -86,6 +86,8 @@ pi-web-harness（`@pi-web/*`，基于 pi-agent-core 与 pi-ai）的方案、数�
    - 原来的模型写进 profile，当前 provider 的模型设为默认模型。
 3. 有 Key 的写进 vault（`providers.setCredential`，AES-GCM 加密保存在本机 IndexedDB），然后从 `sync:aiConfig` 和 `local:aiProviderConnections` 删除 `apiKey`（其他字段保留，切换 provider 时仍用来恢复地址和模型）。
    之后若同步配置里又出现 `apiKey`（旧版本设备写入，或测试数据），background 同样把它移入本机 vault 并从同步配置删除（`applyAIConfig`）。
+   删除 Key 要把配置读出再写回，扩展存储没有“比较后写入”：若读写之间有新的写入（设置页、其他设备），会被覆盖。
+   因此写回后查看这次写入替换掉的值（变更事件的旧值），不是刚读到的那份就把它写回去（`storeWithoutKey`）。
 4. `sync:aiConfig` 里保留非机密字段（provider、Base URL、模型、温度、开关、预设标签等）。
    这样另一台设备更新后，同一迁移会从同步来的字段建好 provider，用户只需在那台设备上重新填一次 Key。
 5. 迁移失败不会删任何东西，下次启动再试。
@@ -113,6 +115,8 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
   HamHome 从消息里截取原因显示给用户，`Model reply:` 部分仍是英文；harness 若在错误上给出结构化的原因字段会更稳。
 - 模型能否读图：harness 不读端点 `/models` 里的 `input_modalities` 等字段，HamHome 只能在 profile 里统一声明 `input: ["text", "image"]`，
   由服务端拒绝不支持图片的模型（与迁移前行为一致）。
+- `@pi-web/ui-react` 的输入框按内容自动调整高度，只在内容变化时测量；在 `display: none` 的容器里测量会得到约 2px，显示后不会恢复。
+  HamHome 收起助手窗口时改用 `visibility: hidden` + `inert`，保持布局，打开时尺寸正确。
 - `azure-openai` 只走 Responses API；老的 Chat Completions 部署需要用自定义 OpenAI 兼容地址。
 - 体积：background 增加约 431 KB（gzip 约 180 KB）。主要来自 pi-ai 打包的官方 OpenAI / Anthropic SDK：
   只打包四种模型接入就有约 770 KB（gzip 196 KB），只保留 OpenAI 兼容一种也有约 499 KB（gzip 120 KB）；host 本身约 150 KB（gzip 47 KB）。

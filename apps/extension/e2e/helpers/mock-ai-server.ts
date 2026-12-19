@@ -127,14 +127,20 @@ export async function pointAiConfigToMock(worker: Worker, baseUrl: string): Prom
   }, aiConfig);
   // The background applies the config to the agent harness asynchronously;
   // wait until the harness sends requests to the mock.
-  const deadline = Date.now() + 10_000;
-  let endpoint: unknown;
-  while (
-    (endpoint = await worker.evaluate(async () => (await chrome.storage.local.get("aiStatus")).aiStatus?.endpoint)) !==
-    baseUrl
-  ) {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const state = await worker.evaluate(async () => ({
+      synced: (await chrome.storage.sync.get("aiConfig")).aiConfig?.baseUrl as string | undefined,
+      applied: (await chrome.storage.local.get("aiStatus")).aiStatus?.endpoint as string | undefined,
+    }));
+    if (state.applied === baseUrl) return;
     if (Date.now() > deadline) {
-      throw new Error(`[e2e] the agent harness did not pick up the mock endpoint (last seen: ${String(endpoint)})`);
+      // A synced address other than the mock's means the write was replaced;
+      // the mock's address there means the background has not applied it yet.
+      throw new Error(
+        `[e2e] the agent harness did not pick up the mock endpoint ${baseUrl} ` +
+          `(synced: ${String(state.synced)}, applied: ${String(state.applied)})`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
