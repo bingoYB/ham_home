@@ -1,4 +1,4 @@
-import type { ModelProfile, ProviderKind, ProviderProfile } from "@pi-web/protocol";
+import type { ModelProfile, ProviderKind, ProviderProfile } from "@pi-web-harness/protocol";
 import type { AIConfig, AIProvider } from "@/types";
 import { getDefaultBaseUrl, getDefaultModel, requiresApiKey } from "../provider-config";
 

@@ -1,7 +1,7 @@
 # AI 助手迁移到 pi-web-harness
 
 本文记录 HamHome 扩展的 AI 能力从自带的 `@hamhome/agent`（基于 Vercel AI SDK）迁到
-pi-web-harness（`@pi-web/*`，基于 pi-agent-core 与 pi-ai）的方案、数据迁移和已知限制。
+pi-web-harness（`@pi-web-harness/*`，基于 pi-agent-core 与 pi-ai）的方案、数据迁移和已知限制。
 用户能做的事和能看到的东西保持不变，只换底层引擎。
 
 ## 1. 目标形态
@@ -16,7 +16,7 @@ pi-web-harness（`@pi-web/*`，基于 pi-agent-core 与 pi-ai）的方案、数�
 
 ## 2. 步骤
 
-1. 依赖：`apps/extension` 以 `link:` 引用本机 `pi-web-harness/packages/*`
+1. 依赖：`apps/extension` 从 npm 安装 `@pi-web-harness/*` 1.0.0
    （adapter-webextension、runtime-host、client、model-pi-ai、ui-react、protocol）。
    Vite 对 `react`/`react-dom` 去重，保证只有一个 React。
 2. background：`lib/agent/host/` 组装 `startExtensionHost`：
@@ -35,7 +35,7 @@ pi-web-harness（`@pi-web/*`，基于 pi-agent-core 与 pi-ai）的方案、数�
    - 图片剪藏：图片作为 task prompt 的 image part 发送。
 4. 模型设置页：保留 HamHome 自己的“设置 → AI”页面（预设 provider、Key、Base URL、模型、测试、拉取模型列表），
    背后改为 `client.providers.*` / `client.models.*`。Key 输入框只写不读，并明确提示“Key 只保存在本设备，不再跨设备同步”。
-5. 对话 UI：`GlobalAgentLauncher` 改为包裹 `@pi-web/ui-react` 的 `Chat`：
+5. 对话 UI：`GlobalAgentLauncher` 改为包裹 `@pi-web-harness/ui-react` 的 `Chat`：
    - 收起态仍是 HamHome 自己的输入条；展开后外框、头像、关闭按钮沿用 HamHome 样式（`slots.headerActions`、`slots.emptyState`）；
    - 审批卡片用 `renderers.approval` 画成原来的样子（含超时提示，按钮在 400ms 后才可点）；
    - 回答下方的“参考书签”和推荐操作用 `slots.afterAnswer`，数据来自工具的 `shareDetails`；
@@ -109,8 +109,7 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
 - 工具 `label` 在 run 开始时读取；HamHome 切换语言后，已开始的 run 仍用旧语言的标签。
 - 小模型模式的 `maxTokens` 依赖端点遵守输出上限；部分网关会忽略。
 - harness 需要 `AbortSignal.any`：Firefox 最低版本从 109 提到 128（ESR），Chrome 加 `minimum_chrome_version: 116`。
-- `@pi-web/*` 未发布到 npm。HamHome 的 CI 和发布构建需要已发布的包或其他安排（例如 vendor 或私有 registry），由维护者决定。
-  目前以 `link:` 指向本机检出目录，`pnpm-lock.yaml` 记录的是相对路径，换一台机器或换目录就装不上。
+- `@pi-web-harness/*` 以 `^1.0.0` 从 npm 安装。迁移期间曾用 `link:` 指向本机检出目录，1.0.0 发布后已改掉。
 - 任务输出校验失败（`INVALID_TASK_OUTPUT`）的原因只在英文错误消息里（`Task "…" returned an invalid result: <原因>. Model reply: …`）。
   HamHome 从消息里截取原因显示给用户，`Model reply:` 部分仍是英文；harness 若在错误上给出结构化的原因字段会更稳。
 - 模型能否读图：harness 会读端点 `/models` 里的图片字段（`architecture.input_modalities`、`input_modalities`、`supports_vision`、
@@ -119,7 +118,7 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
   harness 缺的是“不知道能否读图”这一状态。所以 HamHome 在 profile 里给每个模型声明 `input: ["text", "image"]`（profile 的声明覆盖端点列表）：
   图片照常发出，不支持的模型由服务端拒绝，`isVisionUnsupportedError` 转成 `CLIP_IMAGE_VISION_UNSUPPORTED`（与迁移前一致）。
   副作用：端点明确说只读文字的模型也被覆盖，结果同样是服务端报错。
-- `@pi-web/ui-react` 的输入框按内容自动调整高度，只在内容变化时测量；在 `display: none` 的容器里测量会得到约 2px，显示后不会恢复。
+- `@pi-web-harness/ui-react` 的输入框按内容自动调整高度，只在内容变化时测量；在 `display: none` 的容器里测量会得到约 2px，显示后不会恢复。
   HamHome 收起助手窗口时改用 `visibility: hidden` + `inert`，保持布局，打开时尺寸正确。
 - `azure-openai` 只走 Responses API；老的 Chat Completions 部署需要用自定义 OpenAI 兼容地址。
 - 体积：background 增加约 431 KB（gzip 约 180 KB）。主要来自 pi-ai 打包的官方 OpenAI / Anthropic SDK：

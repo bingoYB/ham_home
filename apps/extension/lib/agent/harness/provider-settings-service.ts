@@ -1,4 +1,4 @@
-import type { ProbeResult } from "@pi-web/protocol";
+import type { ProbeResult } from "@pi-web-harness/protocol";
 import { getAgentClient } from "./agent-client";
 import { toProviderProfile, type ProviderSettings } from "./provider-profiles";
 

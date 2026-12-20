@@ -1,4 +1,4 @@
-import { HarnessError } from "@pi-web/protocol";
+import { HarnessError } from "@pi-web-harness/protocol";
 import type { BookmarkAnalysisPromptInput } from "../prompts";
 import type { BookmarkField } from "../bookmark-field-output";
 import { getAgentErrorMessage } from "../errors";

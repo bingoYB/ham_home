@@ -1,4 +1,4 @@
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import type { JsonSchema } from "@/lib/agent/tools/tool-types";
 import { z } from "zod";
 import type {

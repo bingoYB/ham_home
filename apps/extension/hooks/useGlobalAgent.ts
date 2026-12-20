@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import type { AgentSource } from "@/lib/agent/agent-sources";
 import { useAgentAnswerSources } from "./useAgentAnswerSources";
 import { useAgentChatActions, type UseAgentChatActionsReturn } from "./useAgentChatActions";

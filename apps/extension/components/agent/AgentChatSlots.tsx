@@ -4,7 +4,7 @@
  */
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
-import type { AnswerSlotProps, ChatSlots, PartRenderers } from "@pi-web/ui-react";
+import type { AnswerSlotProps, ChatSlots, PartRenderers } from "@pi-web-harness/ui-react";
 import { sourcesOfTurn } from "@/lib/agent/agent-sources";
 import { AgentAnswerSources } from "./AgentAnswerSources";
 import { AgentApprovalCard } from "./AgentApprovalCard";

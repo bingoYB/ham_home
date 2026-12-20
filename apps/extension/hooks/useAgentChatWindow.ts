@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
-import type { ChatHandle, ChatState } from "@pi-web/ui-react";
+import type { ChatHandle, ChatState } from "@pi-web-harness/ui-react";
 import { useAgentInputActivity } from "./useAgentInputActivity";
 
 /** The avatar's mood: asleep when idle, busy while a run goes, alert when it needs the user. */

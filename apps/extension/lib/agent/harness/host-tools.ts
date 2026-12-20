@@ -1,4 +1,4 @@
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 import type { Language } from "@/types";
 import type { AgentToolDefinition, JsonSchema } from "../tools/tool-types";
 import { getToolDisplayName } from "../tools/tool-display-names";

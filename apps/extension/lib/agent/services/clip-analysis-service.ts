@@ -5,7 +5,7 @@
  * - 图片剪藏：图片本体作为多模态附件发给模型，模型不支持视觉时直接报错，不做文本降级
  * - 文字剪藏：以选中片段为分析主体，只产出分类与标签
  */
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import type { AnalysisResult, LocalCategory, SaveFlowClipContext } from "@/types";
 import {
   buildClipHighlightPrompt,

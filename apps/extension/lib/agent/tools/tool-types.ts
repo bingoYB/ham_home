@@ -1,4 +1,4 @@
-import type { ToolContext } from "@pi-web/runtime-host";
+import type { ToolContext } from "@pi-web-harness/runtime-host";
 
 /** A JSON Schema object, as tools and tasks declare their parameters and results. */
 export type JsonSchema = Record<string, unknown>;

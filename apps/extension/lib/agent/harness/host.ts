@@ -1,14 +1,14 @@
 import {
   startExtensionHost,
   type ExtensionHost,
-} from "@pi-web/adapter-webextension/background";
-import type { HarnessClient } from "@pi-web/client";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { azureOpenAI } from "@pi-web/model-pi-ai/azure-openai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { openAIResponses } from "@pi-web/model-pi-ai/openai-responses";
-import type { TaskDefinition } from "@pi-web/runtime-host";
+} from "@pi-web-harness/adapter-webextension/background";
+import type { HarnessClient } from "@pi-web-harness/client";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { azureOpenAI } from "@pi-web-harness/model-pi-ai/azure-openai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import { openAIResponses } from "@pi-web-harness/model-pi-ai/openai-responses";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import { createLogger } from "@hamhome/utils";
 import { configStorage } from "@/lib/storage";
 import { suggestTabGroupTask } from "@/lib/services/tab-group-rule-service";

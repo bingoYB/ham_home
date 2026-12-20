@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import type { AIGeneratedCategory, Language } from "@/types";
 import { readAIPreferences } from "../ai-preferences";
 import { getAgentErrorMessage } from "../errors";

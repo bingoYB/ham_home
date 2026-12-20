@@ -235,7 +235,7 @@ pnpm --filter hamhome screenshots
 - **Extension**: WXT + React 19 + TypeScript + Tailwind CSS 4
 - **Product site**: Next.js 16 + React 19
 - **UI**: shadcn/ui-style primitives, Radix UI, lucide-react, shared `@hamhome/ui` and `@hamhome/ui-business`
-- **AI**: pi-web-harness (`@pi-web/*`) for the agent and AI tasks, embedding queue, hybrid retriever
+- **AI**: pi-web-harness (`@pi-web-harness/*`) for the agent and AI tasks, embedding queue, hybrid retriever
 - **Extraction**: Defuddle, Mozilla Readability, SingleFile-style capture, Turndown/Markdown workflows
 - **Storage**: WXT Storage, browser storage APIs, IndexedDB for snapshots, page screenshots, AI cache, and vector data
 - **Sync**: WebDAV, gzip-compressed bookmark content chunks, sync locks, local credential obfuscation

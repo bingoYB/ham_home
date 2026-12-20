@@ -83,21 +83,12 @@ Turborepo + pnpm workspace 会自动安装所有子包依赖，包括 `packages/
 
 ### pi-web-harness 依赖（Agent 与 AI 任务）
 
-扩展的 Agent 对话和一次性 AI 任务运行在 pi-web-harness 上（`@pi-web/runtime-host`、`@pi-web/adapter-webextension`、
-`@pi-web/client`、`@pi-web/model-pi-ai`、`@pi-web/protocol`、`@pi-web/ui-react`）。这些包**尚未发布到 npm**，
-`apps/extension/package.json` 目前以 `link:` 指向本机的 pi-web-harness 检出目录，`pnpm-lock.yaml` 里记录的是相对路径。
-因此：
+扩展的 Agent 对话和一次性 AI 任务运行在 pi-web-harness 上（`@pi-web-harness/runtime-host`、`@pi-web-harness/adapter-webextension`、
+`@pi-web-harness/client`、`@pi-web-harness/model-pi-ai`、`@pi-web-harness/protocol`、`@pi-web-harness/ui-react`）。这些包从 npm 安装
+（`^1.0.0`），和其他依赖一样由 `pnpm install` 装好，不需要额外步骤。
 
-1. 本地构建前需要先在 pi-web-harness 仓库构建一次产物：
-
-   ```bash
-   cd <pi-web-harness 检出目录>
-   pnpm install
-   pnpm build:packages
-   ```
-
-2. **CI 和发布构建目前无法直接安装这些依赖**：需要先发布这些包（或改用 git 依赖、vendored tarball 等其他方式），
-   再把 `link:` 改为正式版本号。由维护者决定采用哪种方式。
+要试 pi-web-harness 还没发布的改动，可以临时把 `apps/extension/package.json` 里的版本改成
+`link:<pi-web-harness 检出目录>/packages/<包名>`，并先在那边执行 `pnpm build:packages`。这种改动不要提交。
 
 ---
 
@@ -397,7 +388,7 @@ Cannot resolve '@hamhome/ui'
 pnpm --filter @hamhome/ui build
 ```
 
-若报 `Cannot resolve '@pi-web/...'`，说明 pi-web-harness 的包未构建或 `link:` 路径不存在，见「3. 依赖安装」中的 pi-web-harness 依赖说明。
+若报 `Cannot resolve '@pi-web-harness/...'`，先在仓库根目录重新执行 `pnpm install`。
 
 ---
 

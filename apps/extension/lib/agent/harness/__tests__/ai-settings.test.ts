@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderInfo, ProviderProfile } from "@pi-web/protocol";
+import type { ProviderInfo, ProviderProfile } from "@pi-web-harness/protocol";
 import type { AIConfig } from "@/types";
 
 type Watcher = (next: unknown, previous: unknown) => void;

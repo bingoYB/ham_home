@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ApprovalProps } from "@pi-web/ui-react";
+import type { ApprovalProps } from "@pi-web-harness/ui-react";
 import { AgentApprovalCard, minutesUntil } from "../AgentApprovalCard";
 
 vi.mock("react-i18next", () => ({

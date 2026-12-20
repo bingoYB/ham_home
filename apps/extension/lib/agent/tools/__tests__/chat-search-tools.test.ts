@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ToolContext } from "@pi-web/runtime-host";
+import type { ToolContext } from "@pi-web-harness/runtime-host";
 import { parseSourcesDetails } from "../../agent-sources";
 import { createChatSearchTools, readSearchState, SEARCH_STATE_KEY } from "../chat-search-tools";
 

@@ -3,7 +3,7 @@
  * app's theme variables, the chat features it uses, and its suggestion chips.
  * Pure values and functions, shared by the chat window and its slots.
  */
-import type { ChatFeatures, ChatTokens } from "@pi-web/ui-react";
+import type { ChatFeatures, ChatTokens } from "@pi-web-harness/ui-react";
 import type { AgentSource } from "@/lib/agent/agent-sources";
 
 /** Settings are HamHome's own page; images are not offered to the assistant. */

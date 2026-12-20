@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { HarnessClient } from "@pi-web/client";
-import { Chat, type ChatSuggestion, type Labels } from "@pi-web/ui-react";
+import type { HarnessClient } from "@pi-web-harness/client";
+import { Chat, type ChatSuggestion, type Labels } from "@pi-web-harness/ui-react";
 import { useAgentModelStatus } from "@/hooks/useAgentModelStatus";
 import { useDarkAncestor } from "@/hooks/useDarkAncestor";
 import type { UseGlobalAgentReturn } from "@/hooks/useGlobalAgent";

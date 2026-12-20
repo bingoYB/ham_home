@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { HarnessClient } from "@pi-web/client";
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
+import type { HarnessClient } from "@pi-web-harness/client";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
 import { getAgentClient } from "@/lib/agent/harness/agent-client";
 import { isContentScriptContext } from "@/utils/browser-api";
 

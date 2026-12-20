@@ -1507,7 +1507,7 @@ UI 复用 `@hamhome/ui-business/ai-search` 的 `SearchInputArea`，Extension 侧
 
 ### GlobalAgentLauncher
 
-插件 app 页面右下角的助手入口：`useGlobalAgent()` + `AgentChatPanel`。对话本身由 pi-web-harness 的 `@pi-web/ui-react` `Chat` 渲染，运行在扩展 background 的 harness host 中（见 `lib/agent/harness/host.ts`）。无 props。
+插件 app 页面右下角的助手入口：`useGlobalAgent()` + `AgentChatPanel`。对话本身由 pi-web-harness 的 `@pi-web-harness/ui-react` `Chat` 渲染，运行在扩展 background 的 harness host 中（见 `lib/agent/harness/host.ts`）。无 props。
 
 ```tsx
 import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
@@ -1559,7 +1559,7 @@ const agent = useGlobalAgent({ active: isOpen });
 
 ### AgentChat
 
-把 `@pi-web/ui-react` 的 `Chat` 配成 HamHome 的样子：界面语言、深浅色（跟随最近的 `.dark` 祖先）、主题变量（`AGENT_CHAT_TOKENS` 以 `var(--background)` 等引用 HamHome 的 CSS 变量）、插槽与审批卡片。填满父元素，父元素需要有高度。
+把 `@pi-web-harness/ui-react` 的 `Chat` 配成 HamHome 的样子：界面语言、深浅色（跟随最近的 `.dark` 祖先）、主题变量（`AGENT_CHAT_TOKENS` 以 `var(--background)` 等引用 HamHome 的 CSS 变量）、插槽与审批卡片。填满父元素，父元素需要有高度。
 
 | Prop | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

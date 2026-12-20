@@ -1,5 +1,5 @@
-import type { HarnessClient } from "@pi-web/client";
-import type { ProviderInfo } from "@pi-web/protocol";
+import type { HarnessClient } from "@pi-web-harness/client";
+import type { ProviderInfo } from "@pi-web-harness/protocol";
 import { createLogger } from "@hamhome/utils";
 import type { AIConfig, AIProvider } from "@/types";
 import type { AIStatus } from "../ai-status";

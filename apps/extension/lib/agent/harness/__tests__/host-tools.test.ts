@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ToolContext } from "@pi-web/runtime-host";
+import type { ToolContext } from "@pi-web-harness/runtime-host";
 import type { Language } from "@/types";
 import { toHostTool, toJsonSchema, toolResultText } from "../host-tools";
 

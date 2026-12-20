@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import { getAgentErrorMessage } from "../errors";
 import { runAgentTask } from "../harness/run-task";
 

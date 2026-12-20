@@ -1,8 +1,8 @@
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { AnswerSlotProps } from "@pi-web/ui-react";
-import type { Message } from "@pi-web/protocol";
+import type { AnswerSlotProps } from "@pi-web-harness/ui-react";
+import type { Message } from "@pi-web-harness/protocol";
 import { AGENT_CHAT_RENDERERS, AGENT_CHAT_SLOTS, AGENT_CHAT_STYLES } from "../AgentChatSlots";
 
 vi.mock("react-i18next", () => ({

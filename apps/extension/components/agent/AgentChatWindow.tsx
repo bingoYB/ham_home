@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import { cn } from "@hamhome/ui";
 import type { UseGlobalAgentReturn } from "@/hooks/useGlobalAgent";
 import type { PanelPosition } from "@/types";

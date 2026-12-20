@@ -4,7 +4,7 @@
  * plus the names of existing workspaces and bookmark categories. Never page content.
  */
 import { z } from "zod";
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import type { RawTriageItem, TriagePromptItem } from "@/lib/tabs/tab-triage.utils";
 import type { Language } from "@/types";
 import { readAIPreferences } from "../ai-preferences";

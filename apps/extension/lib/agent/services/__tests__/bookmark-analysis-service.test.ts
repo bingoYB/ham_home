@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { HarnessError } from "@pi-web/protocol";
+import { HarnessError } from "@pi-web-harness/protocol";
 import type { PageContent } from "@/types";
 import { analyzeBookmarkFieldTask, analyzeBookmarkTask } from "../bookmark-analysis-tasks";
 

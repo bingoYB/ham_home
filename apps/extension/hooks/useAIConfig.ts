@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useBookmarks } from "@/contexts/BookmarkContext";
-import type { ProbeResult } from "@pi-web/protocol";
+import type { ProbeResult } from "@pi-web-harness/protocol";
 import { getProviderModels } from "@/lib/agent";
 import { providerSettingsService } from "@/lib/agent/harness/provider-settings-service";
 import type { AIConfig, AIProvider } from "@/types";

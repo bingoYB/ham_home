@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ToolCallInfo } from "@pi-web/runtime-host";
+import type { ToolCallInfo } from "@pi-web-harness/runtime-host";
 
 vi.mock("@/lib/storage", () => ({
   bookmarkStorage: {

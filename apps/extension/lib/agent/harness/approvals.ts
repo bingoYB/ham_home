@@ -1,4 +1,4 @@
-import type { ApprovalPrompt, ToolCallInfo, ToolPolicy } from "@pi-web/runtime-host";
+import type { ApprovalPrompt, ToolCallInfo, ToolPolicy } from "@pi-web-harness/runtime-host";
 import { browser } from "wxt/browser";
 import {
   bookmarkStorage,

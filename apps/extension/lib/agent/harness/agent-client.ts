@@ -1,6 +1,6 @@
-import type { HarnessClient } from "@pi-web/client";
-import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
+import type { HarnessClient } from "@pi-web-harness/client";
+import { connectExtensionClient } from "@pi-web-harness/adapter-webextension/client";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
 import { isContentScriptContext } from "@/utils/browser-api";
 
 let backgroundClient: HarnessClient | undefined;

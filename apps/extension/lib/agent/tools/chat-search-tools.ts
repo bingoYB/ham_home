@@ -1,4 +1,4 @@
-import type { ToolContext } from "@pi-web/runtime-host";
+import type { ToolContext } from "@pi-web-harness/runtime-host";
 import { createLogger } from "@hamhome/utils";
 import { bookmarkStorage, configStorage } from "@/lib/storage";
 import { hybridRetriever } from "@/lib/search/hybrid-retriever";

@@ -1,4 +1,4 @@
-import type { TaskRef } from "@pi-web/protocol";
+import type { TaskRef } from "@pi-web-harness/protocol";
 import { isAIConfigured } from "../ai-status";
 import { getAgentClient } from "./agent-client";
 

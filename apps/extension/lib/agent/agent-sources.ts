@@ -1,4 +1,4 @@
-import type { Message } from "@pi-web/protocol";
+import type { Message } from "@pi-web-harness/protocol";
 
 /** Marks tool details that list bookmarks the answer is based on. */
 export const AGENT_SOURCES_KIND = "hamhome.sources";

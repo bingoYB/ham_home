@@ -1,4 +1,4 @@
-import type { TaskDefinition } from "@pi-web/runtime-host";
+import type { TaskDefinition } from "@pi-web-harness/runtime-host";
 import type { PageContent } from "@/types";
 import { parseBookmarkFieldOutput, type BookmarkField } from "../bookmark-field-output";
 import {

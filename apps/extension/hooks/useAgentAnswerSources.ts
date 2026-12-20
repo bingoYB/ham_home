@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import {
   latestTurn,
   sourcesOfTurn,

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ShieldAlert } from "lucide-react";
-import type { ApprovalProps } from "@pi-web/ui-react";
+import type { ApprovalProps } from "@pi-web-harness/ui-react";
 
 const BUTTON_CLASS =
   "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-50";
