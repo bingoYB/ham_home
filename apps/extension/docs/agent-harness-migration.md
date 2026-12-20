@@ -113,8 +113,12 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
   目前以 `link:` 指向本机检出目录，`pnpm-lock.yaml` 记录的是相对路径，换一台机器或换目录就装不上。
 - 任务输出校验失败（`INVALID_TASK_OUTPUT`）的原因只在英文错误消息里（`Task "…" returned an invalid result: <原因>. Model reply: …`）。
   HamHome 从消息里截取原因显示给用户，`Model reply:` 部分仍是英文；harness 若在错误上给出结构化的原因字段会更稳。
-- 模型能否读图：harness 不读端点 `/models` 里的 `input_modalities` 等字段，HamHome 只能在 profile 里统一声明 `input: ["text", "image"]`，
-  由服务端拒绝不支持图片的模型（与迁移前行为一致）。
+- 模型能否读图：harness 会读端点 `/models` 里的图片字段（`architecture.input_modalities`、`input_modalities`、`supports_vision`、
+  `capabilities.vision`、`capabilities.image_input`），但 OpenAI、DeepSeek、智谱、Moonshot、SiliconFlow 的 `/models` 都不给这些字段。
+  没有字段时 harness 按只读文字（`input: ["text"]`）处理，pi-ai 发送前把图片换成文字占位，模型没看到图也照常回答，不报错。
+  harness 缺的是“不知道能否读图”这一状态。所以 HamHome 在 profile 里给每个模型声明 `input: ["text", "image"]`（profile 的声明覆盖端点列表）：
+  图片照常发出，不支持的模型由服务端拒绝，`isVisionUnsupportedError` 转成 `CLIP_IMAGE_VISION_UNSUPPORTED`（与迁移前一致）。
+  副作用：端点明确说只读文字的模型也被覆盖，结果同样是服务端报错。
 - `@pi-web/ui-react` 的输入框按内容自动调整高度，只在内容变化时测量；在 `display: none` 的容器里测量会得到约 2px，显示后不会恢复。
   HamHome 收起助手窗口时改用 `visibility: hidden` + `inert`，保持布局，打开时尺寸正确。
 - `azure-openai` 只走 Responses API；老的 Chat Completions 部署需要用自定义 OpenAI 兼容地址。
