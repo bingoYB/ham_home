@@ -45,6 +45,12 @@
       "dark": "深色模式",
       "system": "跟随系统"
     },
+    "navGroups": {
+      "bookmarks": "收藏",
+      "browsing": "浏览",
+      "maintenance": "数据维护",
+      "system": "系统"
+    },
     "contextMenu": {
       "saveToHamHome": "收藏到 HamHome"
     },

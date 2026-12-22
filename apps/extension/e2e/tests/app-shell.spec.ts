@@ -129,4 +129,51 @@ test.describe("APP 核心壳层与导航", () => {
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
     await expect.poll(width).toBeGreaterThan(200);
   });
+
+  test("APP-005 侧边栏菜单按用途分组", async ({
+    context,
+    extensionId,
+    e2eVariant,
+  }, testInfo) => {
+    const t = e2eVariant.text;
+    const page = await openAppPage(context, extensionId, "all");
+    const container = page.locator('[data-slot="sidebar-container"]');
+    const separators = container.locator('[data-slot="sidebar-separator"]');
+
+    const groups = [
+      { name: t("收藏", "Bookmarks"), views: ["all", "read-later", "categories", "tags"] },
+      { name: t("浏览", "Browsing"), views: ["tabs", "tab-groups", "workspaces"] },
+      { name: t("数据维护", "Maintenance"), views: ["health", "import-export", "trash"] },
+      { name: t("系统", "System"), views: ["settings", "privacy", "about"] },
+    ];
+
+    for (const { name, views } of groups) {
+      const group = container.getByRole("group", { name, exact: true });
+      await expect(group.getByText(name, { exact: true })).toBeVisible();
+      const hrefs = await group
+        .locator('[data-sidebar="menu-button"]')
+        .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      expect(hrefs).toEqual(views.map((view) => `#${view}`));
+    }
+    await expect(separators.first()).toBeHidden();
+    await attachStepScreenshot(page, testInfo, "APP-005-菜单分组");
+
+    // 图标列里放不下组名，改用分隔线区分
+    await page.locator('[data-slot="sidebar-trigger"]').click();
+    await expect(separators).toHaveCount(groups.length - 1);
+    await expect(separators.first()).toBeVisible();
+
+    // 被隐藏的组名不能挡住上一组最后一项的点击
+    const tagsIcon = container.locator('a[href="#tags"]');
+    await expect.poll(async () => (await tagsIcon.boundingBox())!.width).toBe(32);
+    const box = (await tagsIcon.boundingBox())!;
+    // 分隔线与图标对齐，不溢出图标列（收起动画结束后宽度才稳定）
+    await expect
+      .poll(async () => (await separators.first().boundingBox())!.width)
+      .toBeLessThanOrEqual(box.width + 2);
+    expect((await separators.first().boundingBox())!.x).toBe(box.x);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 2);
+    await expectHash(page, "tags");
+    await attachStepScreenshot(page, testInfo, "APP-005-图标列分隔线");
+  });
 });

@@ -312,3 +312,51 @@ const [end, setEnd] = useState<Date>();
   桶文件把上百个 locale 打进产物
 - 选中日期后弹层自动关闭；清空选择（`onChange(undefined)`）不关闭
 - 起止日期成对使用时，把对方的值互相传给 `max` / `min`，越界的日期就点不到了
+
+## AppSidebar
+
+应用侧边栏：顶部品牌、中间菜单、底部自定义内容。其余 props 透传给 `Sidebar`。
+
+| Prop | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| brand | `AppSidebarBrand` | ✓ | - | 名称、副标题和 logo |
+| navGroups | `AppSidebarNavGroup[]` | - | - | 分组菜单，每组含 `id`、`label`、`items`，排在 `navMain` 之后，使用紧凑间距 |
+| navMain | `AppSidebarNavItem[]` | - | - | 单组菜单 |
+| navLabel | `string` | - | `"Platform"` | `navMain` 的组名 |
+| showNavLabel | `boolean` | - | `true` | 是否显示 `navMain` 的组名 |
+| navSecondary | `AppSidebarNavItem[]` | - | - | 贴底的次级菜单 |
+| projects | `AppSidebarProject[]` | - | - | 项目列表 |
+| user | `AppSidebarUser` | - | - | 用户菜单，仅在没有 `footer` 时显示 |
+| footer | `ReactNode` | - | - | 底部自定义内容 |
+| onNavClick | `(url: string) => void` | - | - | 点击 `navGroups` / `navMain` 菜单项时调用，并阻止默认跳转 |
+
+```tsx
+<AppSidebar
+  collapsible="icon"
+  brand={{ name: "HamHome", logo: <Logo /> }}
+  navGroups={[
+    { id: "bookmarks", label: "Bookmarks", items: [{ title: "Tags", url: "#tags", icon: Tag, badge: 7 }] },
+    { id: "system", label: "System", items: [{ title: "Settings", url: "#settings", icon: Settings }] },
+  ]}
+  onNavClick={(url) => navigate(url)}
+/>
+```
+
+- `collapsible="icon"` 收起后组名隐藏，`navGroups` 各组之间改用分隔线。
+- 每组是带名称的 `role="group"`，读屏软件会读出组名。
+
+## NavMain
+
+`AppSidebar` 使用的单组菜单，也可以单独放进 `SidebarContent`。
+
+| Prop | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| items | `NavMainItem[]` | ✓ | - | 菜单项，支持 `badge` 和一层子菜单 `items` |
+| label | `string` | - | `"Platform"` | 组名 |
+| showLabel | `boolean` | - | `true` | 是否显示组名 |
+| dense | `boolean` | - | `false` | 缩小组名高度和行距，用于一个侧边栏放多组菜单 |
+| onItemClick | `(url: string) => void` | - | - | 点击菜单项时调用，并阻止默认跳转 |
+
+```tsx
+<NavMain label="Library" items={items} dense onItemClick={navigate} />
+```

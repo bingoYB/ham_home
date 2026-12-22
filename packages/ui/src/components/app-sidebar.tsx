@@ -15,6 +15,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
 } from "./sidebar"
 
 // 类型定义
@@ -36,6 +37,12 @@ export interface AppSidebarNavItem {
   }[]
 }
 
+export interface AppSidebarNavGroup {
+  id: string
+  label: string
+  items: AppSidebarNavItem[]
+}
+
 export interface AppSidebarProject {
   name: string
   url: string
@@ -52,6 +59,8 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   brand: AppSidebarBrand
   user?: AppSidebarUser
   navMain?: AppSidebarNavItem[]
+  /** Labelled menu groups, rendered after navMain */
+  navGroups?: AppSidebarNavGroup[]
   navSecondary?: AppSidebarNavItem[]
   projects?: AppSidebarProject[]
   footer?: React.ReactNode
@@ -64,6 +73,7 @@ export function AppSidebar({
   brand,
   user,
   navMain,
+  navGroups,
   navSecondary,
   projects,
   footer,
@@ -97,6 +107,17 @@ export function AppSidebar({
         {navMain && navMain.length > 0 && (
           <NavMain items={navMain} label={navLabel} showLabel={showNavLabel} onItemClick={onNavClick} />
         )}
+        {navGroups?.map((group, index) => (
+          <React.Fragment key={group.id}>
+            {/* The icon rail hides group labels, so a line marks the boundary there.
+                Tinted from the foreground: sidebar-border equals the sidebar
+                background in the dark theme */}
+            {index > 0 && (
+              <SidebarSeparator className="hidden bg-sidebar-foreground/15 group-data-[collapsible=icon]:block" />
+            )}
+            <NavMain items={group.items} label={group.label} dense onItemClick={onNavClick} />
+          </React.Fragment>
+        ))}
         {projects && projects.length > 0 && <NavProjects projects={projects} />}
         {navSecondary && navSecondary.length > 0 && (
           <NavSecondary items={navSecondary} className="mt-auto" />

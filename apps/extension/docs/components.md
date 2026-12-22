@@ -4894,8 +4894,8 @@ function useOpenTabCount(): number
 ```tsx
 // entrypoints/app/App.tsx
 const openTabCount = useOpenTabCount();
-// sidebar item
-{ title: t("bookmark:tabCenter.navTitle"), url: "#tabs", icon: PanelsTopLeft, isActive: currentViewBase === "tabs", badge: openTabCount }
+// sidebar badge
+const { navGroups } = useAppNavGroups({ activeView: currentViewBase, badges: { tabs: openTabCount } });
 ```
 
 ---
@@ -6794,7 +6794,47 @@ WebDAV 自动同步策略表单，复用三个 `SyncStrategyRow`，按当前配�
 **行为说明：**
 
 - 通过父级 `Sidebar` 的 `group-data-[collapsible=icon]` 状态切换展开 / 收起样式，组件自身不持有状态。
-- 主应用 `AppSidebar` 使用 `collapsible="icon"`：收起后保留图标列，导航项悬停显示 Tooltip，数量角标隐藏。
+- 主应用 `AppSidebar` 使用 `collapsible="icon"`：收起后保留图标列，导航项悬停显示 Tooltip，数量角标隐藏，菜单组名换成分隔线。
+
+## useAppNavGroups
+
+主应用侧边栏菜单的数据来源：把静态配置 `APP_NAV_GROUPS`（`lib/constants/app-nav.ts`）翻译成 `AppSidebar` 的 `navGroups`，并填入当前页高亮和数量角标。
+
+```ts
+function useAppNavGroups(options: {
+  activeView: string;
+  badges: Partial<Record<AppNavView, number>>;
+}): { navGroups: AppSidebarNavGroup[] }
+```
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| activeView | `string` | ✓ | - | 当前视图，不含查询参数（`settings?tab=storage` 传 `settings`） |
+| badges | `Partial<Record<AppNavView, number>>` | ✓ | - | 各菜单项的数量角标，未列出的不显示 |
+
+**菜单分组：**
+
+| 组 | 菜单项 |
+| --- | --- |
+| 收藏 Bookmarks | 我的收藏、稍后读、分类、标签 |
+| 浏览 Browsing | 标签页、Tab 分组、工作空间 |
+| 数据维护 Maintenance | 书签体检、导入/导出、回收站 |
+| 系统 System | 设置、隐私、关于 |
+
+**用法示例：**
+
+```tsx
+const { navGroups } = useAppNavGroups({
+  activeView: currentViewBase,
+  badges: { all: bookmarks.length, tabs: openTabCount },
+});
+
+<AppSidebar collapsible="icon" brand={brand} navGroups={navGroups} onNavClick={handleNavClick} />
+```
+
+**行为说明：**
+
+- 新增页面时，在 `AppNavView` 和 `APP_NAV_GROUPS` 里各加一项；组名文案在 `common:common.navGroups`。
 
 ## CategoryTreePanel
 

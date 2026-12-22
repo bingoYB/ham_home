@@ -1,5 +1,6 @@
 "use client"
 
+import { useId } from "react"
 import { ChevronRight, type LucideIcon } from "lucide-react"
 
 import {
@@ -19,6 +20,7 @@ import {
   SidebarMenuSubItem,
   SidebarMenuBadge,
 } from "@ui/components/sidebar"
+import { cn } from "@ui/lib/utils"
 
 export interface NavMainItem {
   title: string
@@ -36,10 +38,20 @@ export interface NavMainProps {
   items: NavMainItem[]
   label?: string
   showLabel?: boolean
+  /** Tighter label and row spacing, for sidebars that stack several groups */
+  dense?: boolean
   onItemClick?: (url: string) => void
 }
 
-export function NavMain({ items, label = "Platform", showLabel = true, onItemClick }: NavMainProps) {
+export function NavMain({
+  items,
+  label = "Platform",
+  showLabel = true,
+  dense = false,
+  onItemClick,
+}: NavMainProps) {
+  const labelId = useId()
+
   const handleClick = (e: React.MouseEvent, url: string) => {
     if (onItemClick) {
       e.preventDefault()
@@ -48,9 +60,25 @@ export function NavMain({ items, label = "Platform", showLabel = true, onItemCli
   }
 
   return (
-    <SidebarGroup>
-      {showLabel && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
-      <SidebarMenu>
+    <SidebarGroup
+      role="group"
+      aria-labelledby={showLabel ? labelId : undefined}
+      className={cn(dense && "py-0")}
+    >
+      {showLabel && (
+        <SidebarGroupLabel
+          id={labelId}
+          // In the icon rail the label is pulled up out of the layout: the margin must
+          // match its height, and it must not catch clicks meant for the row it covers
+          className={cn(
+            dense &&
+              "h-6 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:-mt-6",
+          )}
+        >
+          {label}
+        </SidebarGroupLabel>
+      )}
+      <SidebarMenu className={cn(dense && "gap-0.5")}>
         {items.map((item) => (
           <Collapsible key={item.title} asChild defaultOpen={item.isActive}>
             <SidebarMenuItem>

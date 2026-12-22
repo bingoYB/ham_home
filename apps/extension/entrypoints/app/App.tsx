@@ -6,27 +6,14 @@ import { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import { browser } from "wxt/browser";
 import { useTranslation } from "react-i18next";
 import {
-  Bookmark,
-  Folder,
-  Tag,
-  Shield,
-  Download,
-  Settings,
   Moon,
   Sun,
   SunMoon,
   Languages,
   Github,
-  Info,
   Cloud,
   Loader2,
   AlertTriangle,
-  Briefcase,
-  Layers,
-  HeartPulse,
-  Trash2,
-  BookOpen,
-  PanelsTopLeft,
 } from "lucide-react";
 import {
   Toaster,
@@ -50,7 +37,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@hamhome/ui";
-import type { AppSidebarNavItem, AppSidebarBrand } from "@hamhome/ui";
+import type { AppSidebarBrand } from "@hamhome/ui";
 import { BookmarkProvider, useBookmarks } from "@/contexts/BookmarkContext";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useRelativeTime } from "@/hooks/useRelativeTime";
@@ -67,6 +54,7 @@ import { GlobalAgentLauncher } from "@/components/agent/GlobalAgentLauncher";
 import { AppSidebarFooter } from "@/components/layout/AppSidebarFooter";
 import { APP_GITHUB_REPO_URL } from "@/lib/constants/app-info";
 import { safeCreateTab } from "@/utils/browser-api";
+import { useAppNavGroups } from "@/hooks/useAppNavGroups";
 import { useOpenTabCount } from "@/hooks/useOpenTabCount";
 import { isEntryPending } from "@/lib/read-later/read-later.utils";
 import logoImage from "@/assets/logo.png";
@@ -302,102 +290,16 @@ function AppContent() {
   // 侧边栏菜单数据
   const currentViewBase = currentView.split("?")[0];
 
-  const navMain: AppSidebarNavItem[] = useMemo(
-    () => [
-      {
-        title: t("bookmark:bookmark.all"),
-        url: "#all",
-        icon: Bookmark,
-        isActive: currentViewBase === "all",
-        badge: bookmarks.length,
-      },
-      {
-        title: t("bookmark:readLater.navTitle"),
-        url: "#read-later",
-        icon: BookOpen,
-        isActive: currentViewBase === "read-later",
-        badge: readLaterUnread,
-      },
-      {
-        title: t("bookmark:healthCenter.navTitle"),
-        url: "#health",
-        icon: HeartPulse,
-        isActive: currentViewBase === "health",
-      },
-      {
-        title: t("bookmark:tabCenter.navTitle"),
-        url: "#tabs",
-        icon: PanelsTopLeft,
-        isActive: currentViewBase === "tabs",
-        badge: openTabCount,
-      },
-      {
-        title: t("bookmark:workspace.title"),
-        url: "#workspaces",
-        icon: Briefcase,
-        isActive: currentViewBase === "workspaces",
-      },
-      {
-        title: t("bookmark:tabGroups.navTitle"),
-        url: "#tab-groups",
-        icon: Layers,
-        isActive: currentViewBase === "tab-groups",
-      },
-      {
-        title: t("bookmark:bookmark.categories"),
-        url: "#categories",
-        icon: Folder,
-        isActive: currentViewBase === "categories",
-        badge: categories.length,
-      },
-      {
-        title: t("bookmark:bookmark.tags"),
-        url: "#tags",
-        icon: Tag,
-        isActive: currentViewBase === "tags",
-        badge: allTags.length,
-      },
-      {
-        title: t("bookmark:bookmark.privacy"),
-        url: "#privacy",
-        icon: Shield,
-        isActive: currentViewBase === "privacy",
-      },
-      {
-        title: t("settings:settings.importExport.title"),
-        url: "#import-export",
-        icon: Download,
-        isActive: currentViewBase === "import-export",
-      },
-      {
-        title: t("bookmark:trash.navTitle"),
-        url: "#trash",
-        icon: Trash2,
-        isActive: currentViewBase === "trash",
-      },
-      {
-        title: t("settings:settings.title"),
-        url: "#settings",
-        icon: Settings,
-        isActive: currentViewBase === "settings",
-      },
-      {
-        title: t("settings:settings.about.title"),
-        url: "#about",
-        icon: Info,
-        isActive: currentViewBase === "about",
-      },
-    ],
-    [
-      t,
-      currentViewBase,
-      bookmarks.length,
-      categories.length,
-      allTags.length,
-      readLaterUnread,
-      openTabCount,
-    ],
-  );
+  const { navGroups } = useAppNavGroups({
+    activeView: currentViewBase,
+    badges: {
+      all: bookmarks.length,
+      "read-later": readLaterUnread,
+      tabs: openTabCount,
+      categories: categories.length,
+      tags: allTags.length,
+    },
+  });
 
   // 品牌信息
   const brand: AppSidebarBrand = {
@@ -543,11 +445,9 @@ function AppContent() {
       <AppSidebar
         collapsible="icon"
         brand={brand}
-        navMain={navMain}
+        navGroups={navGroups}
         footer={sidebarFooter}
         onNavClick={handleNavClick}
-        navLabel=""
-        showNavLabel={false}
       />
       <SidebarInset className="h-[calc(100vh-1rem)] flex flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center gap-2 border-b">

@@ -45,6 +45,12 @@
       "dark": "Dark mode",
       "system": "Follow system"
     },
+    "navGroups": {
+      "bookmarks": "Bookmarks",
+      "browsing": "Browsing",
+      "maintenance": "Maintenance",
+      "system": "System"
+    },
     "contextMenu": {
       "saveToHamHome": "Save to HamHome"
     },
