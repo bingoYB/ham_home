@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { BookmarkOrganizeMode } from '@/lib/agent/services/bookmark-analysis-service';
+import type { BookmarkOrganizeMode } from '@/types';
 
 export interface BatchAITaskPayload {
   id: string;
@@ -97,6 +97,13 @@ class AiTaskStorage {
     });
 
     return updated;
+  }
+
+  /** Calls back whenever the progress changes, in whichever page the task runs. */
+  watchProgress(
+    callback: (progress: BatchAITaskProgress | null, previous: BatchAITaskProgress | null) => void
+  ): () => void {
+    return batchAITaskProgressItem.watch(callback);
   }
 
   async markTaskFailed(error: string): Promise<void> {

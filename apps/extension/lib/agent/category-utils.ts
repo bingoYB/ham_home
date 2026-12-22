@@ -1,12 +1,25 @@
 import { parseCategoryPath } from "@/components/common/CategoryTree";
 import { bookmarkStorage } from "@/lib/storage/bookmark-storage";
 import type { LocalCategory } from "@/types";
+import { getCategoryPath } from "@/utils/bookmark-utils";
+
+/** Compares paths whatever the spaces around their separators. */
+const toPathKey = (path: string) => path.toLowerCase().split(">").map((part) => part.trim()).join(">");
 
 export function matchCategoryByName(
   categoryName: string,
-  categories: LocalCategory[],
+  categories: readonly LocalCategory[],
 ): { matched: boolean; categoryId: string | null } {
   const searchName = categoryName.toLowerCase();
+
+  // Models are given paths such as "Design > Tools" and copy them. Two categories can share a name, not a path.
+  if (categoryName.includes(">")) {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const path = toPathKey(categoryName);
+    const samePath = categories.find(({ id, name }) => toPathKey(getCategoryPath(id, byId, name)) === path);
+    if (samePath) return { matched: true, categoryId: samePath.id };
+  }
+
   const parentIds = new Set(categories.map((category) => category.parentId).filter(Boolean));
   const isLeaf = (category: LocalCategory) => !parentIds.has(category.id);
 

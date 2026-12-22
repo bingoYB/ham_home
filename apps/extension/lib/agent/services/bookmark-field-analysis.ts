@@ -1,4 +1,5 @@
 import { HarnessError } from "@pi-web-harness/protocol";
+import type { AIScenario } from "@/types";
 import type { BookmarkAnalysisPromptInput } from "../prompts";
 import type { BookmarkField } from "../bookmark-field-output";
 import { getAgentErrorMessage } from "../errors";
@@ -29,14 +30,14 @@ export async function analyzeBookmarkField(
   field: BookmarkField,
   temperature: number,
   signal?: AbortSignal,
-  options: { smallModelMode?: boolean } = {},
+  options: { smallModelMode?: boolean; scenario?: AIScenario } = {},
 ): Promise<string | string[]> {
   const name = FIELD_NAMES[field][input.language];
   signal?.throwIfAborted();
   try {
     const value = await runAgentTask(
       analyzeBookmarkFieldTask,
-      { ...input, field, temperature, smallModelMode: options.smallModelMode },
+      { ...input, ...options, field, temperature },
       signal,
     );
     signal?.throwIfAborted();

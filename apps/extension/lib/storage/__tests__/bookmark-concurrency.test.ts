@@ -162,6 +162,27 @@ describe('background bookmark writer', () => {
     ]);
   });
 
+  it('updates many bookmarks in one write, next to edits from other contexts', async () => {
+    const background = await newContext();
+    background.registerBookmarkStorageService();
+    const a = (await newContext()).bookmarkStorage;
+    const b = (await newContext()).bookmarkStorage;
+    const [first, second, third] = await a.createBookmarks(['one', 'two', 'three'].map((name) => input(`https://bulk.test/${name}`)));
+    const [updated] = await Promise.all([
+      a.updateBookmarks([
+        { id: first.id, data: { description: '摘要', tags: ['AI'] } },
+        { id: 'deleted-meanwhile', data: { description: '没有这个书签' } },
+        { id: third.id, data: { categoryId: 'category' } },
+      ]),
+      b.updateBookmark(second.id, { title: 'edited concurrently' }),
+    ]);
+    expect(updated.sort()).toEqual([first.id, third.id].sort());
+    expect(await b.getBookmarkById(first.id)).toMatchObject({ description: '摘要', tags: ['AI'], title: first.title, content: '正文' });
+    expect(await b.getBookmarkById(second.id)).toMatchObject({ title: 'edited concurrently', description: '' });
+    expect(await b.getBookmarkById(third.id)).toMatchObject({ categoryId: 'category', description: '' });
+    expect(await a.getBookmarks()).toHaveLength(3);
+  });
+
   it('exports persisted Markdown and restores it through the JSON import mapping', async () => {
     const background = await newContext();
     background.registerBookmarkStorageService();

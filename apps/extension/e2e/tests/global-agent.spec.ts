@@ -143,6 +143,84 @@ test.describe("全局助手（pi-web-harness）", () => {
     await expect(page.locator('[data-role="assistant"]').filter({ hasText: "OK" }).first()).toBeVisible();
   });
 
+  test("AGENT-005 对话中切换模型，只有一个模型时不显示选择器", async ({
+    context, extensionId, extensionWorker, e2eVariant, mockAi,
+  }, testInfo) => {
+    const t = e2eVariant.text;
+    const second = await startMockAiServer();
+    try {
+      const page = await openAppPage(context, extensionId, "all");
+      await launcher(page, t).press("Enter");
+      const picker = page.getByTestId("model");
+      await expect(composer(page, t)).toBeVisible();
+      await expect(picker).toHaveCount(0);
+
+      // Endpoints added in the settings show up in the open chat. The one without an address
+      // cannot answer, so it is not offered.
+      await extensionWorker.evaluate(async (baseUrl) => {
+        await chrome.storage.sync.set({
+          aiEndpoints: {
+            endpoints: [
+              { id: "ollama-e2e001", name: "Local", provider: "ollama", baseUrl, model: "local-small", models: ["local-large"] },
+              { id: "custom-e2e002", name: "No address", provider: "custom", baseUrl: "", model: "unusable" },
+            ],
+            scenarios: {},
+          },
+        });
+      }, second.baseUrl);
+      await expect(picker).toBeVisible();
+      await expect(picker.locator("option")).toHaveCount(4);
+      await expect(picker).toHaveValue("");
+
+      mockAi.enqueueReply({ chunks: ["From the default model"] });
+      second.enqueueReply({ chunks: ["From the local model"] });
+      await picker.selectOption("ollama-e2e001/local-large");
+      await attachStepScreenshot(page, testInfo, "AGENT-005-选择模型");
+      await composer(page, t).fill(t("你好", "Hello"));
+      await composer(page, t).press("Enter");
+      await expect(page.getByText("From the local model")).toBeVisible();
+      expect(second.requests.map((request) => request.body.model)).toEqual(["local-large"]);
+      expect(mockAi.requests).toHaveLength(0);
+
+      // The conversation keeps its model; a new one starts with the default again.
+      await page.reload();
+      await launcher(page, t).press("Enter");
+      await page.getByTestId("sessions-toggle").click();
+      await page.getByTestId("session-item").first().click();
+      await expect(picker).toHaveValue("ollama-e2e001/local-large");
+      await picker.selectOption("");
+      await composer(page, t).fill(t("再来", "Again"));
+      await composer(page, t).press("Enter");
+      await expect(page.getByText("From the default model")).toBeVisible();
+      expect(mockAi.requests.map((request) => request.body.model)).toEqual(["e2e-chat-model"]);
+    } finally {
+      await second.close();
+    }
+  });
+
+  test("AGENT-006 收起的助手窗口不遮挡页面", async ({ context, extensionId, e2eVariant }) => {
+    const t = e2eVariant.text;
+    const page = await openAppPage(context, extensionId, "settings");
+    await launcher(page, t).press("Enter");
+    const chatWindow = page.locator('[data-slot="agent-chat-window"]');
+    await expect(chatWindow).not.toHaveAttribute("inert");
+    const box = (await chatWindow.boundingBox())!;
+    // Whether the window is drawn, not only whether it takes clicks: compare the page with and without it.
+    const clip = { x: box.x, y: box.y, width: box.width, height: 200 };
+    const isDrawn = async () => {
+      const shown = await page.screenshot({ clip });
+      await chatWindow.evaluate((element) => { element.style.display = "none"; });
+      const without = await page.screenshot({ clip });
+      await chatWindow.evaluate((element) => { element.style.display = ""; });
+      return !shown.equals(without);
+    };
+    await expect.poll(isDrawn).toBe(true);
+
+    await page.getByRole("button", { name: t("关闭", "Close"), exact: true }).first().click();
+    await expect(launcher(page, t)).toBeVisible();
+    await expect.poll(isDrawn).toBe(false);
+  });
+
   test("AGENT-003 页内书签面板中的对话", async ({ context, e2eVariant, mockAi }, testInfo) => {
     const t = e2eVariant.text;
     const page = await context.newPage();

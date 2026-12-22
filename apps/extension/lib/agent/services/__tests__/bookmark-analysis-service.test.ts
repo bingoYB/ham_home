@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HarnessError } from "@pi-web-harness/protocol";
 import type { PageContent } from "@/types";
-import { analyzeBookmarkFieldTask, analyzeBookmarkTask } from "../bookmark-analysis-tasks";
+import { analyzeBookmarkBatchTask, analyzeBookmarkFieldTask, analyzeBookmarkTask } from "../bookmark-analysis-tasks";
 
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
-  createCategory: vi.fn(),
-  matchCategory: vi.fn(() => ({ matched: false, categoryId: null })),
   preferences: {
     language: "zh" as "zh" | "en",
     temperature: 0.2 as number | undefined,
@@ -18,13 +16,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../harness/run-task", () => ({ runAgentTask: mocks.run }));
 vi.mock("../../ai-preferences", () => ({
   readAIPreferences: vi.fn(async () => mocks.preferences),
-}));
-vi.mock("../../category-utils", () => ({
-  createAIRecommendedCategory: mocks.createCategory,
-  matchCategoryByName: mocks.matchCategory,
-}));
-vi.mock("../../fetch-page-content", () => ({
-  fetchPageContentForAI: vi.fn(),
 }));
 
 const pageContent: PageContent = {
@@ -94,6 +85,27 @@ describe("bookmark analysis tasks", () => {
   });
 });
 
+describe("batch task", () => {
+  const items = [{ title: "Hooks", url: "https://react.dev/learn" }, { title: "Colors", url: "https://dribbble.com" }];
+  const input = { language: "zh" as const, mode: "all" as const, items, categories: ["前端"], tags: [], scenario: "batch" as const };
+
+  it("asks for plain text about several bookmarks and leaves asking again to the caller", async () => {
+    const request = await analyzeBookmarkBatchTask.prepare({ ...input, temperature: 0.4, maxTokens: 900 }, { signal });
+    expect(analyzeBookmarkBatchTask.outputSchema).toBeUndefined();
+    expect(request).toMatchObject({ temperature: 0.4, maxTokens: 900, retries: 0 });
+    expect(await request.parse?.("[2]\n摘要：配色。\n分类：设计\n标签：颜色")).toEqual([
+      {}, { summary: "配色。", category: "设计", tags: ["颜色"] },
+    ]);
+  });
+
+  it("asks once more about a single bookmark and says what was wrong", async () => {
+    const request = await analyzeBookmarkBatchTask.prepare({ ...input, items: items.slice(0, 1) }, { signal });
+    expect(request.retries).toBe(1);
+    expect(() => request.parse?.("好的")).toThrow("没有按编号和字段输出结果");
+    expect(request.retryPrompt?.("没有按编号和字段输出结果")).toContain("没有按编号和字段输出结果");
+  });
+});
+
 describe("bookmark analysis service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -135,72 +147,6 @@ describe("bookmark analysis service", () => {
     expect(result).toEqual(values);
   });
 
-  it("fails without creating a category when a field stays invalid", async () => {
-    mocks.preferences.smallModelMode = true;
-    mocks.run.mockImplementation(async (_task, input) => {
-      if (input.field === "category") throw invalid("包含不支持的字符“。”. Model reply: 分类：这是一个关于编程的页面。");
-      return "有效内容";
-    });
-    const { bookmarkAnalysisService } = await import("../bookmark-analysis-service");
-
-    await expect(bookmarkAnalysisService.analyzeBookmarkForLibrary({
-      url: pageContent.url,
-      title: pageContent.title,
-      currentCategories: [],
-    })).rejects.toThrow("分类校验失败：包含不支持的字符“。”. Model reply: 分类：这是一个关于编程的页面。");
-    expect(mocks.createCategory).not.toHaveBeenCalled();
-  });
-
-  it.each(["category", "tags", "all", undefined] as const)(
-    "limits applied metadata and category side effects for mode %s",
-    async (mode) => {
-      mocks.run.mockResolvedValue(
-        mode === "category" ? "开发" : mode === "tags" ? ["新标签"] :
-          { title: "标题", summary: "新摘要", category: "开发", tags: ["新标签"] },
-      );
-      mocks.createCategory.mockResolvedValue({ categoryId: "new-category", newCategories: [] });
-      const { bookmarkAnalysisService } = await import("../bookmark-analysis-service");
-      const result = await bookmarkAnalysisService.analyzeBookmarkForLibrary({
-        url: pageContent.url,
-        title: pageContent.title,
-        currentCategories: [],
-        mode,
-      });
-      expect(result).toEqual({
-        description: !mode || mode === "all" ? "新摘要" : "",
-        categoryId: mode === "tags" ? null : "new-category",
-        tags: mode === "category" ? [] : ["新标签"],
-        newCategories: [],
-      });
-      expect(mocks.createCategory).toHaveBeenCalledTimes(mode === "tags" ? 0 : 1);
-    },
-  );
-
-  it.each([
-    { mode: "category" as const, smallModelMode: false },
-    { mode: "tags" as const, smallModelMode: true },
-  ])("requests only $mode with smallModelMode=$smallModelMode", async ({ mode, smallModelMode }) => {
-    mocks.preferences.smallModelMode = smallModelMode;
-    mocks.run.mockResolvedValue(mode === "category" ? "开发" : ["TypeScript"]);
-    const { bookmarkAnalysisService } = await import("../bookmark-analysis-service");
-    const result = await bookmarkAnalysisService.analyzeBookmark({
-      pageContent, mode, existingTags: ["TypeScript"],
-    });
-
-    expect(mocks.run).toHaveBeenCalledTimes(1);
-    const [task, input] = mocks.run.mock.calls[0];
-    expect(task.name).toBe("analyzeBookmarkField");
-    expect(input).toMatchObject({ field: mode, smallModelMode });
-    if (mode === "category") {
-      expect(input.existingTags).toBeUndefined();
-      expect(input.presetTags).toBeUndefined();
-      expect(result.tags).toEqual([]);
-    } else {
-      expect(input.userCategories).toBeUndefined();
-      expect(result.category).toBe("");
-    }
-  });
-
   it("keeps provider details when a field request fails", async () => {
     mocks.preferences.smallModelMode = true;
     mocks.run.mockRejectedValue(new HarnessError("TASK_FAILED", "404 Model qwen-test was not found"));
@@ -211,13 +157,18 @@ describe("bookmark analysis service", () => {
     expect(mocks.run).toHaveBeenCalledTimes(1);
   });
 
-  it("reports validation details in English", async () => {
-    mocks.preferences.language = "en";
-    mocks.run.mockRejectedValue(invalid('Contains the unsupported character “:”. Model reply: dev:frontend'));
+  it.each([
+    ["zh", "分类校验失败：包含不支持的字符“。”. Model reply: 开发。", "包含不支持的字符“。”. Model reply: 开发。"],
+    ["en", "Invalid category: Contains the unsupported character “:”. Model reply: dev:web", "Contains the unsupported character “:”. Model reply: dev:web"],
+  ] as const)("reports in %s which field stayed invalid and what the model wrote", async (language, message, detail) => {
+    mocks.preferences.language = language;
+    mocks.preferences.smallModelMode = true;
+    mocks.run.mockImplementation(async (_task, input) => {
+      if (input.field === "category") throw invalid(detail);
+      return "ok";
+    });
     const { bookmarkAnalysisService } = await import("../bookmark-analysis-service");
-    await expect(bookmarkAnalysisService.analyzeBookmark({ pageContent, mode: "category" })).rejects.toThrow(
-      "Invalid category: Contains the unsupported character “:”. Model reply: dev:frontend",
-    );
+    await expect(bookmarkAnalysisService.analyzeBookmark({ pageContent })).rejects.toThrow(message);
   });
 
   it("stops issuing fields when an import is cancelled", async () => {

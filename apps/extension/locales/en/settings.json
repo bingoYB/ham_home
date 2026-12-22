@@ -129,8 +129,57 @@
       "remoteModels": "Official /models",
       "recommendedModels": "Recommended",
       "advanced": "Advanced Settings",
-      "providerConnectionHint": "Each provider remembers its own API key, Base URL and model. Other providers' settings stay on this device; the active configuration still uses browser sync.",
+      "providerConnectionHint": "Each provider remembers its own API key, Base URL and model. Other providers' settings stay on this device; the active configuration still uses browser sync. To use several providers at once, choose \"Add endpoint\".",
       "providerSaveFailed": "Could not switch providers. Please try again.",
+      "endpoints": {
+        "add": "Add endpoint",
+        "addLimit": "Up to {{count}} endpoints",
+        "name": "Endpoint name",
+        "default": "Default",
+        "keyMissing": "API key missing",
+        "setDefault": "Set as default",
+        "defaultHint": "This is the default endpoint: features without a model of their own use it. To delete it, make another endpoint the default first.",
+        "delete": "Delete endpoint",
+        "deleteTitle": "Delete endpoint \"{{name}}\"?",
+        "deleteDescription": "The API key saved on this device is deleted too, and features set to use it switch to the default endpoint.",
+        "extraModels": "More models",
+        "extraModelsHint": "Other models of the same service you want to use. Assign them to features, or switch to them in the assistant.",
+        "addModel": "Add model",
+        "removeModel": "Remove {{model}}"
+      },
+      "scenarios": {
+        "title": "Models by feature",
+        "description": "Features without a model of their own use the default endpoint's.",
+        "empty": "There is only one model so far. Add an endpoint or more models to give features a model of their own, such as a small fast one for batch import.",
+        "followDefault": "Same as default endpoint",
+        "notReady": "\"{{name}}\" has no API key on this device. Enter it, or this feature will not work.",
+        "items": {
+          "assistant": {
+            "label": "Assistant chat",
+            "hint": "The model the assistant starts with; you can switch in the chat"
+          },
+          "save": {
+            "label": "Analysis when saving",
+            "hint": "Title, summary, category and tags for pages and text clips"
+          },
+          "batch": {
+            "label": "Batch import and organize",
+            "hint": "Handles many bookmarks at once; a small, fast and cheap model suits it"
+          },
+          "vision": {
+            "label": "Image clips",
+            "hint": "Needs a model that can read images"
+          },
+          "tabs": {
+            "label": "Tab organizing",
+            "hint": "AI suggestions for tabs and automatic grouping"
+          }
+        }
+      },
+      "preferences": {
+        "title": "Analysis preferences",
+        "description": "Apply to every endpoint"
+      },
       "smallModelMode": "Small model compatibility mode",
       "smallModelModeHint": "Generate the title, summary, category and tags separately when analyzing a full-page bookmark to reduce format errors. Multiple requests may take longer. Image and text clips are unaffected.",
       "advancedOptions": "Advanced Options",

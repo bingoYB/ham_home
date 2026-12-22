@@ -13,6 +13,7 @@
  * - 默认只在对应配置为空时写入，不覆盖你在界面上改过的值；
  *   需要每次强制覆盖时设置 `WXT_DEV_PRESET_FORCE=true`。
  */
+import { getDefaultEndpoint } from "@/lib/agent/ai-endpoints";
 import { providerSettingsService } from "@/lib/agent/harness/provider-settings-service";
 import { configStorage } from "@/lib/storage";
 import { syncConfigStorage } from "@/lib/sync/sync-config-storage";
@@ -159,7 +160,7 @@ async function applyAIConfig(env: DevPresetEnv): Promise<string | null> {
   if (isConfigured && !env.force) return null;
 
   const config = patch ? await configStorage.setAIConfig(patch) : current;
-  if (apiKey) await providerSettingsService.saveKey(config, apiKey);
+  if (apiKey) await providerSettingsService.saveKey(getDefaultEndpoint(config), apiKey);
   return `AI(${describe({ ...patch, ...(apiKey ? { apiKey } : {}) })})`;
 }
 

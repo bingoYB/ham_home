@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { getAIStatus, watchAIStatus, type AIStatus } from "@/lib/agent/ai-status";
+import { getAIStatus, getScenarioStatus, watchAIStatus, type AIStatus } from "@/lib/agent/ai-status";
 
 export type AgentModelStatus = "loading" | "ready" | "missing";
 
 export interface UseAgentModelStatusReturn {
   /**
-   * `missing` when this device cannot run the assistant yet: no default model,
-   * or no key for a provider that needs one.
+   * `missing` when this device cannot run the assistant yet: no model for it,
+   * or no key for an endpoint that needs one.
    */
   modelStatus: AgentModelStatus;
 }
 
-const statusOf = (status: AIStatus): AgentModelStatus => (status.configured ? "ready" : "missing");
+const statusOf = (status: AIStatus): AgentModelStatus =>
+  getScenarioStatus(status, "assistant").configured ? "ready" : "missing";
 
 /**
  * Whether the assistant has a model to run on, so that the chat can send the

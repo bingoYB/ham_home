@@ -4,7 +4,7 @@ import type { LocalCategory } from '@/types';
 const mocks = vi.hoisted(() => ({ createCategory: vi.fn(), getCategories: vi.fn() }));
 vi.mock('@/lib/storage/bookmark-storage', () => ({ bookmarkStorage: mocks }));
 
-import { createAIRecommendedCategory } from '../category-utils';
+import { createAIRecommendedCategory, matchCategoryByName } from '../category-utils';
 
 const root: LocalCategory = {
   id: 'root', name: '投资与财经', parentId: null, order: 0, createdAt: 1, updatedAt: 1,
@@ -47,5 +47,22 @@ describe('applying recommended categories', () => {
       categoryId: child.id, newCategories: [child],
     });
     expect(mocks.createCategory.mock.calls.filter(([name]) => name === root.name)).toHaveLength(1);
+  });
+});
+
+describe('matching categories by name', () => {
+  const other: LocalCategory = { ...root, id: 'other', name: '科技' };
+  const sameName: LocalCategory = { ...child, id: 'same-name', parentId: other.id };
+
+  it('tells categories of the same name apart by their path', () => {
+    const categories = [root, child, other, sameName];
+    expect(matchCategoryByName('科技 > 研究资料', categories).categoryId).toBe(sameName.id);
+    expect(matchCategoryByName('投资与财经>研究资料', categories).categoryId).toBe(child.id);
+    expect(matchCategoryByName('研究资料', categories).categoryId).toBe(child.id);
+  });
+
+  it('still finds the closest category for a path that does not exist', () => {
+    expect(matchCategoryByName('投资与财经 > 年报', [root, child])).toEqual({ matched: true, categoryId: root.id });
+    expect(matchCategoryByName('美食', [root, child])).toEqual({ matched: false, categoryId: null });
   });
 });

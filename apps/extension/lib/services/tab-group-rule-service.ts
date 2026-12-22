@@ -649,7 +649,7 @@ async function suggestAITabGroup(input: {
   windowContext: WindowGroupingContext;
   customInstructions?: string;
 }): Promise<AITabGroupDecision> {
-  const preferences = await readAIPreferences();
+  const preferences = await readAIPreferences("tabs");
   const language = preferences.language === "zh" ? "zh" : "en";
 
   const output = await runAgentTask(suggestTabGroupTask, { ...input, language });

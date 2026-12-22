@@ -1,174 +1,102 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { aiTaskStorage } from '@/lib/storage/ai-task-storage';
-import { bookmarkStorage } from '@/lib/storage/bookmark-storage';
-import { configStorage } from '@/lib/storage/config-storage';
-import { bookmarkAnalysisService } from '@/lib/agent';
+import { organizeBookmarks, type OrganizeFailure } from '@/lib/services/batch-organize-service';
 import { getAgentErrorMessage } from '@/lib/agent/errors';
 import type { BatchAITask, BatchAITaskProgress } from '@/lib/storage/ai-task-storage';
-import type { BookmarkOrganizeMode } from '@/lib/agent/services/bookmark-analysis-service';
-import type { LocalBookmark } from '@/types';
+import type { BookmarkOrganizeMode } from '@/types';
 import { useBookmarks } from '@/contexts/BookmarkContext';
+import { useExclusiveTask } from './useExclusiveTask';
 
+export interface BatchAITaskResult {
+  success: number;
+  failed: number;
+  error?: string;
+}
+
+const toResult = ({ success, failed, error }: BatchAITaskProgress): BatchAITaskResult => ({ success, failed, error });
+
+/**
+ * Batch organize as the bookmark list shows and starts it. The stored progress
+ * is the only state there is, so every page shows the task, whichever one runs it.
+ */
 export function useBatchAITask() {
   const { t } = useTranslation();
-  const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState<BatchAITaskProgress | null>(null);
-  const [lastResult, setLastResult] = useState<{ success: number; failed: number; error?: string } | null>(null);
-  const { bookmarks, refreshBookmarks, refreshCategories, pauseWatchers, resumeWatchers } = useBookmarks();
-  const isResuming = useRef(false);
+  const [lastResult, setLastResult] = useState<BatchAITaskResult | null>(null);
+  const { refreshBookmarks, refreshCategories, pauseWatchers, resumeWatchers } = useBookmarks();
+  const isProcessing = progress?.status === 'running';
 
-  const runTask = useCallback(async (task: BatchAITask) => {
-    setIsProcessing(true);
-    setLastResult(null);
-    setProgress(task.progress);
+  useEffect(() => {
+    void aiTaskStorage.getTask().then((task) => setProgress(task?.progress ?? null));
+    return aiTaskStorage.watchProgress((next, previous) => {
+      setProgress(next);
+      if (next?.status === 'failed') setLastResult(toResult(next));
+      else if (next && next.taskId !== previous?.taskId) setLastResult(null);
+      // A task that is gone was finished, or stopped halfway.
+      else if (!next && previous?.status === 'running' && previous.processed >= previous.total) {
+        setLastResult(toResult(previous));
+      }
+    });
+  }, []);
+
+  const runTask = useCallback(async ({ payload, progress: start }: BatchAITask) => {
+    const controller = new AbortController();
+    // Clearing the task stops it, from whichever page.
+    const unwatch = aiTaskStorage.watchProgress((next) => {
+      if (next?.taskId !== payload.id) controller.abort();
+    });
     pauseWatchers();
 
-    let { currentIndex, processed, success, failed, error: firstError } = task.progress;
+    let { currentIndex, processed, success, failed, error: firstError } = start;
+    const describeFailure = ({ problem }: OrganizeFailure) => problem
+      ? `${problem.bookmark.title || problem.bookmark.url}: ${getAgentErrorMessage(problem.error, t('ai:status.failed'))}`
+      : t('ai:error.bookmarkNotFound');
     try {
-      const total = task.payload.total;
-      const bookmarkIds = task.payload.bookmarkIds;
+      const steps = organizeBookmarks({
+        bookmarkIds: payload.bookmarkIds.slice(currentIndex),
+        mode: payload.mode,
+        signal: controller.signal,
+      });
+      for await (const step of steps) {
+        currentIndex += step.processed;
+        processed += step.processed;
+        failed += step.failures.length;
+        success += step.processed - step.failures.length;
+        if (step.failures.length > 0) firstError ||= describeFailure(step.failures[0]);
 
-      let currentCategories = await bookmarkStorage.getCategories();
-      let currentTags = await bookmarkStorage.getAllTags();
-
-      // Avoid queueing several multi-request analyses on a local small model.
-      const BATCH_SIZE = (await configStorage.getAIConfig()).smallModelMode ? 1 : 3;
-
-      for (let i = currentIndex; i < total; i += BATCH_SIZE) {
-        // Check if task is still valid in storage
-        const currentTask = await aiTaskStorage.getTask();
-        if (!currentTask || currentTask.progress.status === 'failed') {
-          break; // Appears cancelled or failed
-        }
-
-        const batchIds = bookmarkIds.slice(i, i + BATCH_SIZE);
-        
-        // Wait for next bookmarks if they are not in cache (though we pass a lot from localBookmarks)
-        // Actually, we can fetch directly from storage to be safe
-        const batchBookmarks = await Promise.all(
-          batchIds.map(id => bookmarkStorage.getBookmarkById(id))
-        );
-
-        const promises = batchBookmarks.map(async (bm) => {
-          if (!bm) return { status: 'failed', error: t('ai:error.bookmarkNotFound') };
-          try {
-            const aiResult = await bookmarkAnalysisService.analyzeBookmarkForLibrary({
-              url: bm.url,
-              title: bm.title,
-              description: bm.description,
-              currentCategories,
-              existingTags: currentTags,
-              shouldFetchPageContent: true,
-              mode: task.payload.mode ?? "all",
-            });
-            
-            // 检测 AI 是否真正返回了有效结果（空结果表示失败）
-            const hasValidResult = aiResult.description || aiResult.categoryId || (aiResult.tags && aiResult.tags.length > 0);
-            if (!hasValidResult) {
-              return { status: 'failed', error: `${bm.title || bm.url}: ${t('ai:error.emptyResult')}` };
-            }
-
-            // Build updates safely
-            const updates: Partial<LocalBookmark> = {};
-            if (aiResult.description) updates.description = aiResult.description;
-            if (aiResult.categoryId) updates.categoryId = aiResult.categoryId;
-            if (aiResult.tags && aiResult.tags.length > 0) updates.tags = aiResult.tags;
-             
-            if (Object.keys(updates).length > 0) {
-              await bookmarkStorage.updateBookmark(bm.id, updates);
-            }
-
-            // 更新上下文
-            if (aiResult.newCategories.length > 0) {
-              currentCategories = await bookmarkStorage.getCategories();
-            }
-            if (aiResult.tags.some(t => !currentTags.includes(t))) {
-              currentTags = await bookmarkStorage.getAllTags();
-            }
-
-            return { status: 'success' };
-          } catch (error) {
-            console.error(`[BatchAITask] Failed to process ${bm?.id}`, error);
-            return { status: 'failed', error: `${bm.title || bm.url}: ${getAgentErrorMessage(error, t('ai:status.failed'))}` };
-          }
-        });
-
-        const results = await Promise.all(promises);
-        
-        const successCount = results.filter(r => r.status === 'success').length;
-        const failedCount = results.filter(r => r.status === 'failed').length;
-        firstError ||= results.find(result => result.error)?.error;
-
-        processed += batchIds.length;
-        success += successCount;
-        failed += failedCount;
-        currentIndex = i + batchIds.length;
-
-        const updatedProgress = await aiTaskStorage.updateProgress(p => ({
-          ...p,
-          currentIndex,
-          processed,
-          success,
-          failed,
-          error: firstError,
-        }));
-        
-        if (updatedProgress) {
-          setProgress(updatedProgress);
-        }
+        const counts = { currentIndex, processed, success, failed, error: firstError };
+        await aiTaskStorage.updateProgress((stored) => stored.taskId === payload.id ? { ...stored, ...counts } : stored);
       }
-
       await aiTaskStorage.clearTask();
-      setProgress(null);
-      setLastResult({ success, failed, error: firstError });
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error('[BatchAITask] error:', error);
-      const errorMessage = getAgentErrorMessage(error, t('ai:status.failed'));
-      await aiTaskStorage.markTaskFailed(errorMessage);
-      setProgress(prev => prev ? { ...prev, status: 'failed', error: errorMessage } : null);
-      setLastResult({ success, failed, error: errorMessage });
+      await aiTaskStorage.markTaskFailed(getAgentErrorMessage(error, t('ai:status.failed')));
     } finally {
+      unwatch();
       resumeWatchers();
       await refreshBookmarks();
       await refreshCategories();
-      setIsProcessing(false);
     }
   }, [pauseWatchers, resumeWatchers, refreshBookmarks, refreshCategories, t]);
 
-  useEffect(() => {
-    const resumePendingTask = async () => {
-      if (isResuming.current) return;
-      isResuming.current = true;
+  const { runAlone } = useExclusiveTask('batch-ai-task', async () => {
+    const task = await aiTaskStorage.getTask();
+    if (task?.progress.status === 'running') {
+      await runTask(task);
+    } else if (task) {
+      setLastResult(toResult(task.progress));
+      await aiTaskStorage.clearTask();
+    }
+  });
 
-      const task = await aiTaskStorage.getTask();
-      if (!task) return;
-
-      if (task.progress.status === 'failed') {
-        setLastResult({ success: task.progress.success, failed: task.progress.failed, error: task.progress.error });
-        await aiTaskStorage.clearTask();
-        return;
-      }
-
-      if (task.progress.status === 'running') {
-        void runTask(task);
-      }
-    };
-    
-    resumePendingTask();
-  }, [runTask]);
-
-  const startTask = async (bookmarkIds: string[], mode: BookmarkOrganizeMode = "all") => {
+  const startTask = async (bookmarkIds: string[], mode: BookmarkOrganizeMode = 'all') => {
     if (isProcessing) return;
-    const task = await aiTaskStorage.createTask(bookmarkIds, mode);
-    await runTask(task);
+    await runAlone(async () => runTask(await aiTaskStorage.createTask(bookmarkIds, mode)));
   };
 
-  const cancelTask = async () => {
-    await aiTaskStorage.clearTask();
-    setProgress(null);
-    setIsProcessing(false);
-  };
+  const cancelTask = () => aiTaskStorage.clearTask();
 
   return {
     isProcessing,

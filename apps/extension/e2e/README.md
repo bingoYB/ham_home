@@ -60,6 +60,9 @@ pnpm test:e2e:report
   `/v1/chat/completions` mock（支持按段延迟的 SSE 流式和非流式应答），在
   `resetExtensionData(...)` 之后调用 `pointAiConfigToMock(worker, server.baseUrl)`
   把 AI 配置指向它；`server.requests` 记录请求体以及是否被客户端中断。
+  应答可以用 `enqueueReply(...)` 逐个排队，也可以用 `answerWith((prompt, index) => reply)` 按请求内容生成；
+  `reply.error` 返回指定状态码的错误，`promptOf(request)` 取出请求里的提示词。同一服务的 `/fixture/*`
+  提供带导航、正文和页脚的网页，用于需要读取网页内容的用例。
 - **截图报告**：配置中 `screenshot: only-on-failure` 自动捕获失败截图；
   核心流程用例会通过 `attachStepScreenshot(...)` 主动附加成功路径的关键节点截图，
   例如空态入口、筛选结果、导入成功、popup 保存前表单、设置失败态等。

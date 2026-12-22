@@ -1548,7 +1548,7 @@ const agent = useGlobalAgent({ active: isOpen });
 | --- | --- | --- | --- | --- |
 | agent | `UseGlobalAgentReturn` | ✓ | - | 窗口状态与动作 |
 | client | `HarnessClient` | ✓ | - | harness 客户端 |
-| hidden | `boolean` | ✓ | - | 收起时不可见、不可操作（`visibility: hidden` + `inert`），但保持挂载和布局，打开时输入框等尺寸正确 |
+| hidden | `boolean` | ✓ | - | 收起时不可见、不可操作（`visibility: hidden` + `opacity: 0` + `inert`），但保持挂载和布局，打开时输入框等尺寸正确。`Chat` 的根节点用 `all: initial` 重置了继承属性，只靠 `visibility` 藏不住它，所以还需要 `opacity: 0` |
 | beside | `PanelPosition` | - | - | 页内：在书签面板左/右侧打开 |
 
 ```tsx
@@ -1573,7 +1573,8 @@ const agent = useGlobalAgent({ active: isOpen });
 
 **行为说明：**
 
-- 启用会话列表（新建、切换、删除由 `Chat` 自带）；模型选择、附件和 harness 自带设置关闭，模型在 HamHome 设置页配置
+- 启用会话列表（新建、切换、删除由 `Chat` 自带）；附件和 harness 自带设置关闭，端点和模型在 HamHome 设置页配置
+- 可用的模型超过一个时，输入框下方显示模型选择（`useAgentChatFeatures`）。默认项是「各功能使用的模型 → 助手对话」指定的模型；在对话里选的模型只用于当前对话
 - 插槽（`AgentChatSlots.tsx`）：标题栏右侧为头像与关闭按钮；空会话显示 72 px 头像和说明，未配置模型时显示「打开 AI 设置」；每条回答下方显示 `AgentAnswerSources`，最新回答下方显示 `AgentChips`
 - 插槽在各自的 shadow root 中渲染，样式来自 `agent-chat-slots.css`（Tailwind，`@theme inline` 映射 HamHome 变量）
 - 模型输出、工具参数和工具结果一律按文本显示；harness 的 A2UI 保持关闭
@@ -4100,6 +4101,133 @@ const handleDeleteSnapshot = async (bookmarkId: string) => {
 
 ---
 
+### useAIEndpoints
+
+The AI endpoints of the settings page: the list, which one is open, and the model each feature runs on. Follows changes made in other tabs and on other devices.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| items | `AIEndpointItem[]` | `{ endpoint, name, models, isDefault, hasKey, ready }`, the default endpoint first. Never empty |
+| openId | `string \| null` | The endpoint whose form is open while there are several |
+| scenarios | `AIEndpointSettings["scenarios"]` | The model chosen for each scenario |
+| canAdd | `boolean` | Whether another endpoint fits (at most 10) |
+| setOpenId | `(id: string \| null) => void` | Opens or closes a form |
+| addEndpoint | `(provider: AIProvider) => Promise<void>` | Adds an endpoint with the provider's presets and opens it |
+| setDefaultEndpoint | `(id: string) => Promise<void>` | Makes an endpoint the default |
+| deleteEndpoint | `(id: string) => Promise<void>` | Deletes an endpoint and the key this device holds for it |
+| setScenarioModel | `(scenario, choice \| null) => Promise<void>` | Chooses the model of a scenario; `null` follows the default endpoint |
+
+```tsx
+const aiEndpoints = useAIEndpoints();
+<AIEndpointsCard {...aiEndpoints} />
+```
+
+---
+
+### useAIEndpointForm
+
+The fields of one endpoint while they are edited: drafts, the connection test and the model list. Mount the form with the endpoint id as its key: a field that commits late then still saves to the endpoint it was typed for.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| name, apiKey, baseUrl, model | `string` | The drafts, each with a setter (`setName`, …). The saved key is never read back |
+| save | `(patch) => Promise<void>` | Saves changed fields at once |
+| saveApiKey, clearApiKey | `() => Promise<void>` | Moves the typed key into the device's vault, or deletes the saved one |
+| changeProvider | `(provider: AIProvider) => Promise<void>` | Saves the typed text and switches the only endpoint to another provider |
+| extraModels, canAddModel, toggleModel | | The endpoint's additional models (at most 10) |
+| remoteModels, recommendedModels, fetchModels, isFetchingModels, fetchResult | | The models the endpoint lists, and the presets it did not list |
+| testConnection, isTesting, testResult | | One small request with the current model |
+| isBusy | `boolean` | A provider switch is being saved |
+
+```tsx
+const form = useAIEndpointForm(item);
+<Input value={form.baseUrl} onChange={(e) => form.setBaseUrl(e.target.value)} onBlur={() => form.save({ baseUrl: form.baseUrl })} />
+```
+
+---
+
+### useAIConfig
+
+The AI settings every endpoint shares: temperature, image analysis and preset tags. Returns `{ aiConfig, updateAIConfig, newTag, setNewTag, onAddTag, onRemoveTag, onKeyDown }`.
+
+```ts
+const { aiConfig, updateAIConfig } = useAIConfig();
+```
+
+---
+
+### useAgentChatFeatures
+
+What the assistant's chat offers. The model picker shows once this device can use more than one model.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| features | `ChatFeatures` | Passed to `Chat` |
+
+```tsx
+const { features } = useAgentChatFeatures(client);
+<Chat client={client} features={features} />
+```
+
+---
+
+### useExclusiveTask
+
+Lets only one page at a time work on a stored task (Web Locks). A page the user leaves goes on with its task, so coming back to it or opening another tab must not start the same work again. A page that waits gets its turn once no other page works on the task: because it is done, or because the tab it ran in was closed.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| name | `string` | Name of the lock, one per kind of task |
+| onTurn | `() => Promise<void>` | Runs when this page gets its turn after mounting: resume what is stored |
+
+| Property | Type | Description |
+| --- | --- | --- |
+| runAlone | `(job: () => Promise<void>) => Promise<void>` | Waits for its turn, runs `job` and holds the turn until it is done |
+
+```ts
+const { runAlone } = useExclusiveTask("html-import", resumeStoredImport);
+await runAlone(() => runImport(newImport));
+```
+
+---
+
+### useStoredImport
+
+Follows the HTML or browser import that is stored, whichever page runs it.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| task | `HtmlImportTask \| null` | The import with its progress |
+| isRunning | `boolean` | Also true while a cancelled import is still stopping |
+| getLastTask | `() => HtmlImportTask \| null` | The import as it was last seen, also after it is done and gone |
+
+```ts
+const { task, isRunning, getLastTask } = useStoredImport();
+```
+
+---
+
+### useBatchAITask
+
+Batch organize as the bookmark list shows and starts it (`organizeBookmarks` in `lib/services/batch-organize-service.ts` does the work). The stored progress is the only state there is, so every page shows the task, whichever one runs it.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| progress | `BatchAITaskProgress \| null` | Total, processed, success, failed and the first error |
+| isProcessing | `boolean` | Whether a task is running |
+| lastResult | `{ success, failed, error? } \| null` | How the last task ended |
+| startTask | `(ids: string[], mode?: BookmarkOrganizeMode) => Promise<void>` | Starts a task for the selected bookmarks |
+| cancelTask | `() => Promise<void>` | Stops the task, from whichever page |
+
+- Results are saved after each request, a few bookmarks in one write. Only fields AI answered are replaced; the others keep their value.
+- Closing the tab stops the work. The next page that shows the list goes on where it stopped.
+
+```ts
+const { progress, isProcessing, startTask, cancelTask } = useBatchAITask();
+```
+
+---
+
 ## Services
 
 基于 `@webext-core/proxy-service` 的类型安全服务层，用于跨 context 调用 background 方法。
@@ -4466,6 +4594,7 @@ keepShadowRootDocumentStyles(ctx);
 | `getBookmarkByUrl`      | `url: string`                                     | `Promise<LocalBookmark \| null>` | 根据 URL 获取书签                           |
 | `createBookmark`        | `data: CreateBookmarkInput`                       | `Promise<LocalBookmark>`         | 创建书签                                    |
 | `updateBookmark`        | `id: string, data: UpdateBookmarkInput`           | `Promise<LocalBookmark>`         | 更新书签                                    |
+| `updateBookmarks`       | `updates: { id, data }[]`                         | `Promise<string[]>`              | 一次写入更新多个书签（各用各的数据，不含 `content`），返回实际更新的 ID；已不存在的书签会跳过 |
 | `deleteBookmark`        | `id: string, permanent?: boolean`                 | `Promise<void>`                  | 删除书签（软删除/永久）                     |
 | `restoreBookmark`       | `id: string`                                      | `Promise<LocalBookmark>`         | 恢复已删除书签                              |
 | `getDeletedBookmarks`   | -                                                 | `Promise<LocalBookmark[]>`       | 获取回收站书签                              |
@@ -4511,14 +4640,15 @@ const unwatch = bookmarkStorage.watchBookmarks((newBookmarks) => {
 
 | Key                  | Type             | Description                |
 | -------------------- | ---------------- | -------------------------- |
-| `sync:aiConfig`      | `AIConfig`       | AI 配置（跨设备同步）      |
-| `local:aiProviderConnections` | 服务商连接信息映射 | 非当前服务商的 API Key、Base URL、模型及请求版本（仅本机） |
+| `sync:aiConfig`      | `AIConfig`       | 默认端点的连接信息，以及所有端点共用的偏好（跨设备同步）。旧版本只认识这一项，所以默认端点始终保存在这里 |
+| `sync:aiEndpoints`   | `AIEndpointSettings` | 其他端点，以及各功能指定的模型（跨设备同步）；浏览器限制每项 8 KB，因此最多 10 个端点、每个端点最多 10 个附加模型 |
+| `local:aiProviderConnections` | 服务商连接信息映射 | 切换服务商前用过的 Base URL、模型及请求版本（仅本机） |
 | `sync:settings`      | `LocalSettings`  | 用户设置（跨设备同步）     |
 | `sync:customFilters` | `CustomFilter[]` | 自定义筛选器（跨设备同步） |
 
 #### AIProvider 类型
 
-支持的 AI 服务提供商：
+支持的 AI 服务提供商（API Key 不在这些存储项里，只保存在本设备的 harness 密钥库）：
 
 | 值            | 服务商名称     | API 兼容性 | 默认 Base URL                                             | 可用模型（第一个为默认）                                                                                  |
 | ------------- | -------------- | ---------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -4551,8 +4681,9 @@ const unwatch = bookmarkStorage.watchBookmarks((newBookmarks) => {
 - 大多数提供商兼容 OpenAI API，使用统一的 OpenAI SDK 调用
 - `azure` 和 `custom` 需要用户手动配置 Base URL
 - `ollama` 不需要 API Key，使用本地服务
-- 首次切换到某个提供商时使用该提供商的默认地址和模型，API Key 为空；再次切换时恢复该服务商上次的连接信息
-- 切换前自动保留当前输入，当前配置仍保存在浏览器同步存储中，其他服务商的连接信息仅保存在本机
+- 只有一个端点时可以切换它的服务商。首次切换到某个提供商时使用该提供商的默认地址和模型，API Key 为空；再次切换时恢复该服务商上次的连接信息
+- 切换前自动保留当前输入，当前配置仍保存在浏览器同步存储中，切换前的连接信息仅保存在本机
+- `setAIConfig({ provider })`（AI 助手修改配置时使用）遇到列表里已有该服务商的端点时，直接把那个端点设为默认；原来的默认端点如有名称、附加模型或被某个功能指定，会留在列表里，不会丢失
 - 模型选择器支持从预设列表选择，也支持输入自定义模型名称
 - 设置页支持通过当前 provider 的官方 `/models` 接口拉取可用模型列表，并与预设推荐一起展示
 
@@ -4565,7 +4696,14 @@ const unwatch = bookmarkStorage.watchBookmarks((newBookmarks) => {
 | `getSettings`        | -                                                  | `Promise<LocalSettings>`  | 获取用户设置     |
 | `setSettings`        | `settings: Partial<LocalSettings>`                 | `Promise<LocalSettings>`  | 设置用户设置     |
 | `importRawSettings`  | `settings: LocalSettings`                          | `Promise<LocalSettings>`  | 导入远端设置并保留原始更新时间 |
-| `resetAIConfig`      | -                                                  | `Promise<AIConfig>`       | 重置 AI 配置     |
+| `getAIEndpoints`     | -                                                  | `Promise<AIEndpointSettings>` | 获取默认端点以外的端点，以及各功能指定的模型 |
+| `saveAIEndpoint`     | `endpoint: AIEndpoint`                             | `Promise<void>`           | 添加端点，或替换相同 ID 的端点 |
+| `updateAIEndpoint`   | `id: string, patch: Partial<AIEndpoint>`           | `Promise<void>`           | 修改端点的部分字段（默认端点也可以）；端点已被删除时不做任何事 |
+| `deleteAIEndpoint`   | `id: string`                                       | `Promise<void>`           | 删除非默认端点；它的 API Key 由 `providerSettingsService.deleteProfile` 删除 |
+| `setDefaultAIEndpoint` | `id: string`                                     | `Promise<void>`           | 设为默认端点，原来的默认端点换到列表里 |
+| `setAIScenario`      | `scenario: AIScenario, choice: AIModelChoice \| null` | `Promise<void>`       | 指定某类功能使用的模型；`null` 表示跟随默认端点 |
+| `watchAIEndpoints`   | `callback: (settings) => void`                     | `() => void`              | 监听端点和功能模型的变化 |
+| `resetAIConfig`      | -                                                  | `Promise<AIConfig>`       | 重置 AI 配置，包括其他端点和各功能的模型 |
 | `resetSettings`      | -                                                  | `Promise<LocalSettings>`  | 重置用户设置     |
 | `getCustomFilters`   | -                                                  | `Promise<CustomFilter[]>` | 获取自定义筛选器 |
 | `setCustomFilters`   | `filters: CustomFilter[]`                          | `Promise<void>`           | 保存自定义筛选器 |
@@ -4579,6 +4717,34 @@ const unwatch = bookmarkStorage.watchBookmarks((newBookmarks) => {
 | `setEmbeddingConfig` | `config: Partial<EmbeddingConfig>`                 | `Promise<EmbeddingConfig>` | 设置 Embedding 配置 |
 | `resetEmbeddingConfig` | -                                                | `Promise<EmbeddingConfig>` | 重置 Embedding 配置 |
 | `watchEmbeddingConfig` | `callback: (config) => void`                     | `() => void`              | 监听 Embedding 配置变化 |
+
+#### AIEndpoint and AIEndpointSettings
+
+An endpoint is one AI service the user set up. The pure rules (list, default, scenario model) are in `lib/agent/ai-endpoints.ts`; the storage methods above apply them one change at a time.
+
+| `AIEndpoint` field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | `<provider>` or `<provider>-<suffix>`, also the id of its harness profile. The suffix is random and never reused, so a key another device still holds for a deleted endpoint cannot reach a new one |
+| `name` | `string` | - | The user's name for it. Absent: the provider's name is shown |
+| `provider` | `AIProvider` | ✓ | Fixed once the endpoint is one of several |
+| `baseUrl` | `string` | - | API address |
+| `model` | `string` | - | The model it answers with unless another one is chosen |
+| `models` | `string[]` | - | More models of the same service, for features and the chat to choose |
+| `apiMode` | `'chat' \| 'responses'` | - | OpenAI only |
+| `smallModelMode` | `boolean` | - | Small model compatibility mode, set per endpoint |
+
+`AIEndpointSettings` is `{ endpoints, scenarios }`: the endpoints besides the default one, and an `AIModelChoice` (`{ endpointId, model? }`) for each scenario that has a model of its own.
+
+| `AIScenario` | Features |
+| --- | --- |
+| `assistant` | The model the assistant starts with |
+| `save` | Analysis of a page or a text clip while saving it, read later summaries, and translation |
+| `batch` | Import with AI, and batch organize |
+| `vision` | Analysis of image clips |
+| `tabs` | Tab triage and tab group suggestions |
+
+- A scenario without a choice, or whose endpoint was deleted, runs on the default endpoint. A choice whose model was removed follows the endpoint's own model.
+- Category generation belongs to no scenario and runs on the default endpoint.
 
 #### EmbeddingConfig 类型
 
@@ -4677,14 +4843,28 @@ await vectorStore.clearAll();
 - 页内 content script 通过 `connectContentClient()` 连接；harness 默认拒绝 content client 修改服务商、密钥和默认模型
 - 模型来自 `pi-ai` 的四种接入：OpenAI 兼容、Anthropic 兼容、OpenAI Responses、Azure OpenAI
 - `update_safe_plugin_settings` 只允许白名单字段；`apiKey`、`baseUrl`、`privacyDomains`、同步凭据和快捷键会被拒绝；切换 `aiConfig.provider` 时，目标服务商在本设备没有 API Key 也会被拒绝
+- `get_safe_plugin_settings` 列出各端点的名称、服务商和模型，以及每类功能当前使用的模型（只读）；端点和功能模型由用户在设置页管理
+- 每个 task 按所属场景（`lib/agent/task-scenarios.ts`）选择模型，见下方 Task models
 
 #### AI 设置与密钥（`lib/agent/harness/ai-settings.ts`）
 
 | Method | Description |
 | --- | --- |
 | `migrateAISettings(client)` | 每台设备执行一次：把 `sync:aiConfig` 与 `local:aiProviderConnections` 中的服务商转成 harness profile，API Key 写入 harness 密钥库后从扩展存储删除；失败时保留原值，下次启动重试 |
-| `applyAIConfig(client, config?)` | 让 harness 跟随同步的 AI 配置（profile、默认模型）；同步配置里再次出现的 API Key（旧版本设备或测试数据写入）同样移入本机密钥库 |
-| `readAIStatus(client)` | 默认模型的服务商是否已有 Key（或无需 Key），写入 `local:aiStatus` 供各页面用 `isAIConfigured()` 判断 |
+| `readAISettings()` | 读取已保存的 AI 配置和端点；用户从未保存过时返回 `null` |
+| `applyAISettings(client, config?)` | 让 harness 跟随 AI 设置：每个端点一个 profile（地址、接入方式、模型），助手对话的模型设为 harness 默认模型。设置里已不存在的附加端点视为被删除（可能是在其他设备上），本机的 profile 和 Key 一起删除。同步配置里再次出现的 API Key（旧版本设备或测试数据写入）同样移入本机密钥库 |
+| `readAIStatus(client)` | 默认模型和各场景的模型能否在本设备上使用（有地址，且已有 Key 或无需 Key），写入 `local:aiStatus`，供各页面用 `isAIConfigured(scenario?)` 判断 |
+
+#### Task models (`lib/agent/harness/task-models.ts`)
+
+`createTaskModels(sync)` runs every task on the model its scenario is set to, and offers the chat the models of the user's endpoints.
+
+- `route(tasks)` gives each task the model `resolveScenarioModel` finds for its scenario. It waits for setting changes that are still being applied, so a task started right after a change uses the new model.
+- `wrap(registry)` limits the chat's model list to the endpoints that can answer on this device, and changes the requests of tasks (not of the chat) as follows. A provider that refuses one of these fields with a 400 or 422 gets the request again without it, and the background remembers that for the model (`adaptive-fetch.ts`).
+  - Models that think before they answer are told not to, or to think as little as they can (`thinking-off.ts`): it is the largest share of the time a short analysis takes.
+  - The limit on the answer is sent as `max_tokens` to servers other than OpenAI and Azure. Ollama ignores `max_completion_tokens`, so an answer that repeats itself would never end.
+- A model that refuses `temperature`, in tasks or in the chat, gets the request again without it.
+- A task repeats a request up to twice when the provider is busy or the network fails.
 
 #### providerSettingsService（`lib/agent/harness/provider-settings-service.ts`）
 
@@ -4692,11 +4872,16 @@ await vectorStore.clearAll();
 
 | Method | Return | Description |
 | --- | --- | --- |
-| `hasKey(provider)` | `Promise<boolean>` | 密钥库是否有该服务商的 Key（不会读回 Key 本身） |
-| `saveKey(settings, apiKey)` | `Promise<void>` | 写入 Key（只保存在本设备） |
-| `clearKey(provider)` | `Promise<void>` | 删除 Key |
-| `test(settings)` | `Promise<ProbeResult>` | 用当前模型发一个小请求测试连接 |
-| `listModels(settings)` | `Promise<string[]>` | 从服务端读取模型列表 |
+| `listKeyIds()` | `Promise<string[]>` | 本机密钥库里有 Key 的端点 ID（不会读回 Key 本身） |
+| `hasKey(endpointId)` | `Promise<boolean>` | 密钥库是否有该端点的 Key |
+| `saveKey(endpoint, apiKey)` | `Promise<void>` | 写入 Key（只保存在本设备） |
+| `clearKey(endpointId)` | `Promise<void>` | 删除 Key |
+| `deleteProfile(endpointId)` | `Promise<void>` | 删除端点在本设备上的 profile 和 Key |
+| `onChange(callback)` | `() => void` | profile 或 Key 变化时回调（包括其他标签页里的修改） |
+| `test(endpoint)` | `Promise<ProbeResult>` | 用当前模型发一个小请求测试连接 |
+| `listModels(endpoint)` | `Promise<string[]>` | 从服务端读取模型列表 |
+
+端点要先保存再调用这些方法：background 会删除存储里找不到的端点的 profile。
 
 #### bookmarkAnalysisService.analyzeBookmark
 
@@ -4710,17 +4895,18 @@ await vectorStore.clearAll();
 | userCategories | `LocalCategory[]` | -        | 用户已有分类（用于优先复用分类）           |
 | existingTags   | `string[]`        | -        | 用户已有标签（避免生成语义相近的重复标签） |
 | signal         | `AbortSignal`     | -        | 中断模型请求及后续字段分析                 |
+| scenario       | `AIScenario`      | -        | 决定使用哪个模型，默认 `save`              |
 
 **行为说明：**
 
+- 一次分析一个书签，用于保存网页和稍后读摘要；批量导入和批量整理使用 `libraryAnalysisService`
 - 常规模式运行 `analyzeBookmarkTask`（`outputSchema` 校验，失败重试一次）
 - 输出固定结构：`title`、`summary`、`category`、`tags`
 - 开启小模型兼容模式时逐字段运行 `analyzeBookmarkFieldTask`（`parse` 校验，格式无效单独重试一次），全部校验通过后才返回结果
 - 单字段提示词只包含标题和最多 3000 字符的正文，按字段提供候选名称（最多 20 个），不混入其他字段的候选或 metadata；候选名称必须能通过当前字段校验，标签候选还需出现在页面文本中
 - 小模型标签使用一行逗号分隔的 1-3 个关键词；正文不足 80 字符时只提取 1 个。重试时会告知具体校验原因
 - 小模型每次请求的输出 token 上限：标题 128、摘要 256、分类 96、标签 96；常规结构化分析不设置该上限
-- 批量 AI 整理在小模型模式下逐条分析，避免同时向本地模型发送多组请求
-- AI 未配置时抛出 `AINotConfiguredError`；AI 失败时直接抛出错误，由调用方决定 UI 提示
+- AI 未配置时抛出 `AINotConfiguredError`（按界面语言提示；功能指定了某个端点时会写明是哪一个）；AI 失败时直接抛出错误，由调用方决定 UI 提示
 - 字段校验失败会指出字段和原因（来自 harness 的 `INVALID_TASK_OUTPUT`），并附模型响应预览；字段请求失败显示为「请求失败」及服务错误
 
 **用法示例：**
@@ -4734,6 +4920,50 @@ const result = await bookmarkAnalysisService.analyzeBookmark({
   existingTags,
 });
 ```
+
+#### libraryAnalysisService.analyze
+
+Analyzes many bookmarks with AI, for import and batch organize (`lib/agent/services/library-analysis-service.ts`). An async generator: it yields outcomes in the order of `items`, a few at a time, as soon as they are there.
+
+| Option | Type | Required | Description |
+| --- | --- | --- | --- |
+| items | `LibraryAnalysisItem[]` | ✓ | `{ id, url, title, description? }` |
+| mode | `'all' \| 'category' \| 'tags'` | - | What to fill in. Default `all`: summary, category and tags |
+| fetchPages | `boolean` | - | Whether to read the pages from the web. Without their text AI only knows the titles |
+| inLibrary | `boolean` | - | The items are bookmarks of the library, whose saved copy of the page is used before the web |
+| signal | `AbortSignal` | - | Stops the run. Only this makes the generator throw |
+
+An outcome is `{ id, result: { description, categoryId, tags, newCategories } }` or `{ id, error }`. A result can lack single fields.
+
+```ts
+for await (const outcomes of libraryAnalysisService.analyze({ items, fetchPages: true, signal })) {
+  await save(outcomes);
+}
+```
+
+**How it is fast:**
+
+- `planBatches` (`batch-plan.ts`) decides how the list is cut into requests, by endpoint and mode:
+
+| | Bookmarks per request (`all` / one field) | Requests at once | Page text per bookmark |
+| --- | --- | --- | --- |
+| Cloud | 4 / 12 | 6, up to 8 | 1,200 / 400 characters |
+| Local (this computer or the local network) | 2 / 6 | 2 | 800 / 400 characters |
+| Small model mode | 1, one field at a time | cloud 6 to 8, local 1 | 800 / 300 characters |
+
+- A short list is spread over the requests that may run at once. A single bookmark gets more text (4,000 characters, 2,000 for local models).
+- `LibraryContext` offers a request at most 150 categories and 40 tags (fewer for local and small models): first the ones its text mentions, then the preset tags, then the ones used most. It learns from each answer, so later requests reuse new categories and tags. A library with fewer than ten categories starts with a single request for that reason.
+- `extractPageText` (`page-text.ts`) takes the description, the headings and the start of the main text, without menus and footers.
+- `createPageTextReader` reads up to 10 pages at once, ahead of the requests; a page that does not answer within 8 seconds is analyzed by its title. Up to 40 bookmarks are worked on ahead of the next result.
+- `category` and `tags` do not read a page whose bookmark has a description of 30 characters or more.
+
+**When something goes wrong:**
+
+- `createRequestGate` (`request-gate.ts`) slows down when the provider is busy (429, 503, 529 and the like): everything waits, half as many requests go on, and the refused ones are sent again first. A wrong key or a used-up quota stops the run at once: the bookmarks that are left fail with that error, without further requests.
+- `parseBookmarkBatchOutput` (`bookmark-batch-output.ts`) reads numbered, labelled lines. A line that breaks a field's rules costs that field only. Bookmarks with a missing field are asked about once more, one at a time; when more than half of a request is incomplete, the following requests hold half as many bookmarks.
+- A bookmark fails only when no field at all came back.
+
+**Privacy:** text of pages the privacy rules name is never read or sent, neither from the web nor from the saved copy. Requests carry the title, the description, host and path of the address (no query), and the page text above.
 
 #### translationService.translate
 
@@ -5888,7 +6118,7 @@ Queues embedding generation for bookmarks. Background only. It does nothing when
 
 | Method | Description |
 | --- | --- |
-| `queueBookmarkEmbeddings(bookmarkIds, { waitForCompletion? }): Promise<void>` | Adds the existing bookmarks to `embeddingQueue` and starts the queue unless it is already processing. `waitForCompletion` waits for the run to finish |
+| `queueBookmarkEmbeddings(bookmarkIds, { waitForCompletion? }): Promise<void>` | Reads the library once, adds the existing bookmarks to `embeddingQueue` and starts the queue unless it is already processing. `waitForCompletion` waits for the run to finish |
 
 ---
 
@@ -6311,8 +6541,8 @@ Locale-aware time labels for the tab center, built on `Intl`.
 | 选项             | 说明                             |
 | ---------------- | -------------------------------- |
 | 保留目录结构     | 将浏览器文件夹转换为插件分类     |
-| AI 分析          | 使用 AI 自动分类和打标签         |
-| 获取页面内容     | AI 分析时抓取页面内容提高准确性  |
+| AI 分析          | 使用 AI 自动生成摘要、分类和标签；使用「批量导入和批量整理」指定的模型 |
+| 获取页面内容     | AI 分析时抓取页面内容提高准确性；不勾选时 AI 只能看到标题和网址，小模型兼容模式下不生成摘要 |
 
 **行为说明：**
 
@@ -6331,6 +6561,9 @@ Locale-aware time labels for the tab center, built on `Intl`.
 - JSON 和 HTML 中的无效书签逐条报告，其他有效书签继续导入；存储写入异常会报告当前批次并停止后续写入。
 - AI 失败与导入失败分别标记。已保存但 AI 分析失败的书签，可在书签列表中重新分析，重新导入会跳过已有书签。
 - HTML 任务续跑保留已记录的失败明细；失败任务在重新打开页面时仍可查看，开始新任务后重置。
+- AI 分析由 `libraryAnalysisService` 完成：一次请求处理多个书签，同时发出多个请求，网页提前读取。每得到一组结果就写入，中断后从未写入的书签继续。
+- 同一时间只有一个页面执行导入（`useExclusiveTask`）。离开页面后导入继续；再次打开本页，或在其他标签页打开时，显示同一个导入的进度，也可以在那里停止。执行导入的标签页关闭后，由下一个打开的导入页面接着做。
+- 书签写入后立即显示导入完成；向量索引在后台排队生成，不再等待。索引未生成完就关闭浏览器时，可在设置里用「增量重建」补齐。
 
 **Tab lifecycle & read later:**
 
@@ -6455,33 +6688,24 @@ Locale-aware time labels for the tab center, built on `Intl`.
 
 ### AITab
 
-AI 配置标签页，负责大模型服务商配置、模型选择、高级参数调整及语义搜索（Embedding）索引维护。
+AI 配置标签页，依次为 AI 端点、各功能使用的模型、所有端点共用的分析偏好，以及语义搜索（Embedding）索引维护。
 
 | Prop | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| aiConfig | `AIConfig` | ✓ | - | AI 基础配置 |
+| aiSettings | `UseAIConfigReturn` | ✓ | - | 所有端点共用的 AI 设置（`useAIConfig`） |
+| aiEndpoints | `UseAIEndpointsReturn` | ✓ | - | 端点列表和各功能的模型（`useAIEndpoints`） |
 | embeddingConfig | `EmbeddingConfig` | ✓ | - | 语义搜索配置 |
-| isSwitchingProvider | `boolean` | ✓ | - | 是否正在保存并切换服务商 |
-| onProviderChange | `(provider: AIProvider) => void` | ✓ | - | 保存当前输入并切换服务商 |
-| onSaveModel | `(provider: AIProvider, model: string) => void` | ✓ | - | 保存当前服务商的模型，并忽略切换后的延迟失焦事件 |
-| apiKeyConfigured | `boolean` | ✓ | - | 本设备是否已保存当前服务商的 API Key |
-| onSaveApiKey | `() => void` | ✓ | - | 把输入的 Key 存入 harness 密钥库并清空输入框 |
-| onClearApiKey | `() => void` | ✓ | - | 删除本设备保存的 Key |
-| ... | ... | ... | ... | 详见源代码 props 定义 |
+| ... | ... | ... | ... | Embedding 相关的其余 props 见源代码定义 |
 
 **行为说明：**
 
 - 支持多种 AI 提供商（OpenAI, Anthropic, Google 等）及其自定义镜像；Google 通过其 OpenAI 兼容端点接入，Azure 与 OpenAI Responses 各有专门接入。
-- 各服务商独立保留 Base URL、模型及请求版本；切换过程中暂时禁用表单，避免不同服务商的输入互相覆盖。
-- API Key 由 `AIKeyField` 编辑：只写不读，保存后不再显示，只保存在本设备（harness 密钥库），不随浏览器账号同步。
-- 测试连接使用 harness 的连接测试，失败时说明原因（无法连接、Key 无效、模型不存在、跨域被拒等）。
-- 提供模型拉取（Fetch Models）功能，自动发现可用模型。
+- 可以添加多个端点（最多 10 个），每个端点有自己的 API Key、Base URL、模型和高级设置；同一服务商可以添加多次。
+- 其中一个是默认端点。没有单独指定模型的功能都使用它。
 - 包含语义搜索开关及向量索引统计信息展示。
 - 支持增量/全量索引重建及向量数据清理。
 - Incremental rebuild re-embeds bookmarks whose text changed or whose vector came from another embedding model or dimensions, so switching models does not need a full rebuild.
 - The embedding card shows `EmbeddingDimensionsField` only for models that accept a custom vector size; switching to a fixed-size model clears the stored size.
-- 高级设置中提供 temperature、请求版本（仅 OpenAI）以及「图片剪藏 AI 分析」开关（默认开启）：关闭后保存图片剪藏不会把图片发送给模型；隐私页面无论开关状态都不会发送。
-- 高级设置可开启「小模型兼容模式」（默认关闭）：整页书签的标题、摘要、分类和标签逐项生成，图片及划词剪藏保持原有流程；多次请求可能需要更长时间。
 
 ```tsx
 <AITab {...aiTabProps} />
@@ -6489,29 +6713,97 @@ AI 配置标签页，负责大模型服务商配置、模型选择、高级参�
 
 ---
 
-### AIKeyField
+### AIEndpointsCard
 
-AI 服务商的 API Key 输入框，只写不读：已保存的 Key 不会再显示，只提示「已保存在本设备（不显示）」，可清除。Key 只保存在本设备，不随浏览器同步。
+The AI endpoints: a plain form while there is one, a list of rows that open into their forms with more.
 
 | Prop | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| provider | `AIProvider` | ✓ | - | 当前服务商（Ollama 显示无需 Key） |
+| items | `AIEndpointItem[]` | ✓ | - | The endpoints, the default one first |
+| openId | `string \| null` | ✓ | - | The endpoint whose form is open |
+| canAdd | `boolean` | ✓ | - | Whether another endpoint fits |
+| setOpenId | `(id: string \| null) => void` | ✓ | - | Opens or closes a form |
+| addEndpoint | `(provider: AIProvider) => Promise<void>` | ✓ | - | Adds an endpoint |
+| setDefaultEndpoint | `(id: string) => Promise<void>` | ✓ | - | Makes an endpoint the default |
+| deleteEndpoint | `(id: string) => Promise<void>` | ✓ | - | Called after the user confirmed the deletion |
+
+```tsx
+<AIEndpointsCard {...aiEndpoints} />
+```
+
+---
+
+### AIEndpointRow
+
+One of several endpoints: its name, models and host, with a mark for the default one and for a missing API key. Opens into its form, with "Set as default" and "Delete endpoint" below it. The default endpoint cannot be deleted; a note says so.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| item | `AIEndpointItem` | ✓ | - | The endpoint |
+| isOpen | `boolean` | ✓ | - | Whether its form is open |
+| onOpenChange | `(open: boolean) => void` | ✓ | - | Opens or closes the form |
+| onSetDefault | `() => void` | ✓ | - | Makes it the default |
+| onDelete | `() => void` | ✓ | - | Asks to delete it |
+
+```tsx
+<AIEndpointRow item={item} isOpen={openId === item.endpoint.id} onOpenChange={toggle} onSetDefault={makeDefault} onDelete={confirmDelete} />
+```
+
+---
+
+### AIEndpointForm
+
+The settings of one endpoint: API key, base URL, model, more models, connection test and advanced settings. Each field saves when it loses focus. State comes from `useAIEndpointForm`, so give the form the endpoint id as its `key`.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| item | `AIEndpointItem` | ✓ | - | The endpoint |
+| isOnly | `boolean` | ✓ | - | The only endpoint can change its provider; one of several has a name instead |
+
+```tsx
+<AIEndpointForm key={item.endpoint.id} item={item} isOnly />
+```
+
+---
+
+### AddEndpointMenu
+
+The "Add endpoint" button with the list of providers. The provider is chosen first, because it cannot change later.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| disabled | `boolean` | ✓ | - | The limit is reached; the button then says so in its tooltip |
+| onAdd | `(provider: AIProvider) => void` | ✓ | - | A provider was chosen |
+
+```tsx
+<AddEndpointMenu disabled={!canAdd} onAdd={addEndpoint} />
+```
+
+---
+
+### AIKeyField
+
+端点的 API Key 输入框，只写不读：已保存的 Key 不会再显示，只提示「已保存在本设备（不显示）」，可清除。Key 只保存在本设备，不随浏览器同步。
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| provider | `AIProvider` | ✓ | - | 端点的服务商（Ollama 显示无需 Key） |
 | value | `string` | ✓ | - | 正在输入的 Key |
-| configured | `boolean` | ✓ | - | 本设备是否已有该服务商的 Key |
+| configured | `boolean` | ✓ | - | 本设备是否已有该端点的 Key |
 | onChange | `(value: string) => void` | ✓ | - | 输入变化 |
 | onSave | `() => void` | ✓ | - | 失焦时保存到密钥库 |
 | onClear | `() => void` | ✓ | - | 清除已保存的 Key |
 
 ```tsx
-<AIKeyField provider={aiConfig.provider} value={localApiKey} configured={apiKeyConfigured}
-  onChange={onApiKeyChange} onSave={onSaveApiKey} onClear={onClearApiKey} />
+<AIKeyField provider={endpoint.provider} value={form.apiKey} configured={item.hasKey}
+  onChange={form.setApiKey} onSave={form.saveApiKey} onClear={form.clearApiKey} />
 ```
 
 ---
 
 ### ProviderSelect
 
-AI 服务商选择器，切换时显示各服务商连接信息的保存范围。
+AI 服务商选择器，只在仅有一个端点时出现，并说明切换时各服务商连接信息的保存范围。
 
 | Prop | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -6520,24 +6812,154 @@ AI 服务商选择器，切换时显示各服务商连接信息的保存范围�
 | disabled | `boolean` | - | `false` | 禁用服务商选择 |
 
 ```tsx
-<ProviderSelect value={aiConfig.provider} onChange={onProviderChange} disabled={isSwitchingProvider} />
+<ProviderSelect value={endpoint.provider} onChange={form.changeProvider} disabled={form.isBusy} />
+```
+
+---
+
+### ModelSelector
+
+The endpoint's own model: a text field with a searchable list, and a button that reads the models from the endpoint. A name that is not in the list can be typed.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| value | `string` | ✓ | - | The text of the field |
+| remoteModels | `string[]` | ✓ | - | Models the endpoint listed |
+| recommendedModels | `string[]` | ✓ | - | Presets of the provider it did not list |
+| isFetchingModels | `boolean` | ✓ | - | The list is being read |
+| modelFetchResult | `{ status, message } \| null` | ✓ | - | Outcome shown below the field |
+| onChange | `(model: string) => void` | ✓ | - | The text being typed |
+| onCommit | `(model: string) => void` | ✓ | - | A model picked from the list, or the typed text when the field loses focus |
+| onFetchModels | `() => void` | ✓ | - | Reads the list |
+| placeholder | `string` | - | - | Shown while empty |
+
+```tsx
+<ModelSelector value={form.model} remoteModels={form.remoteModels} recommendedModels={form.recommendedModels}
+  isFetchingModels={form.isFetchingModels} modelFetchResult={form.fetchResult}
+  onChange={form.setModel} onCommit={(model) => form.save({ model })} onFetchModels={form.fetchModels} />
+```
+
+---
+
+### AIExtraModels
+
+More models of one endpoint, for features and the chat to choose from. Each has a remove button; "Add model" opens a `ModelPickerList`.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| ownModel | `string` | ✓ | - | The endpoint's own model, which is not offered again |
+| models | `string[]` | ✓ | - | Its other models |
+| remoteModels | `string[]` | ✓ | - | Models the endpoint listed |
+| recommendedModels | `string[]` | ✓ | - | Presets of the provider |
+| isFetchingModels | `boolean` | ✓ | - | The list is being read |
+| canAdd | `boolean` | ✓ | - | Whether another model fits (at most 10) |
+| onToggle | `(model: string) => void` | ✓ | - | Adds the model, or removes it when it is in `models` |
+
+```tsx
+<AIExtraModels ownModel={form.model} models={form.extraModels} remoteModels={form.remoteModels}
+  recommendedModels={form.recommendedModels} isFetchingModels={form.isFetchingModels}
+  canAdd={form.canAddModel} onToggle={form.toggleModel} />
+```
+
+---
+
+### ModelPickerList
+
+A searchable list of models for a popover, used by `ModelSelector` and `AIExtraModels`.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| remoteModels | `string[]` | ✓ | - | Models the endpoint listed |
+| recommendedModels | `string[]` | ✓ | - | Presets of the provider |
+| selected | `string[]` | ✓ | - | Models shown with a check mark |
+| isFetchingModels | `boolean` | ✓ | - | Shows a loading row |
+| allowCustom | `boolean` | - | `false` | Offers the searched text as a model of its own when nothing listed has that name |
+| onSelect | `(model: string) => void` | ✓ | - | A model was chosen |
+
+```tsx
+<ModelPickerList remoteModels={remoteModels} recommendedModels={presets} selected={[model]} isFetchingModels={false} onSelect={setModel} />
+```
+
+---
+
+### AIScenarioCard
+
+Which model each group of features uses. With a single model there is nothing to choose: the card then only says how to get more.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| items | `AIEndpointItem[]` | ✓ | - | The endpoints, the default one first |
+| scenarios | `AIEndpointSettings["scenarios"]` | ✓ | - | The choices made so far |
+| onChange | `(scenario: AIScenario, choice: AIModelChoice \| null) => void` | ✓ | - | `null` follows the default endpoint |
+
+```tsx
+<AIScenarioCard items={aiEndpoints.items} scenarios={aiEndpoints.scenarios} onChange={aiEndpoints.setScenarioModel} />
+```
+
+---
+
+### AIScenarioRow
+
+One row of `AIScenarioCard`: a group of features with a list of every endpoint's models. Warns when the chosen endpoint has no API key on this device.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| scenario | `AIScenario` | ✓ | - | The group of features |
+| items | `AIEndpointItem[]` | ✓ | - | The endpoints to choose from |
+| choice | `AIModelChoice` | - | - | The current choice; absent: the default endpoint |
+| onChange | `(choice: AIModelChoice \| null) => void` | ✓ | - | The choice changed |
+
+```tsx
+<AIScenarioRow scenario="batch" items={items} choice={scenarios.batch} onChange={setBatchModel} />
+```
+
+---
+
+### AIPreferencesCard
+
+The AI settings every endpoint shares: image clip analysis, temperature and preset tags. With image analysis off, saving an image clip sends no image to a model; private pages never send one.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| settings | `UseAIConfigReturn` | ✓ | - | From `useAIConfig` |
+
+```tsx
+<AIPreferencesCard settings={aiSettings} />
+```
+
+---
+
+### SettingSwitch
+
+One on/off setting: its name and explanation, with the switch at the end of the row.
+
+| Prop | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| id | `string` | ✓ | - | Id of the switch; the label and the explanation refer to it |
+| label | `string` | ✓ | - | Name of the setting |
+| hint | `string` | ✓ | - | What it does |
+| checked | `boolean` | ✓ | - | Whether it is on |
+| onChange | `(checked: boolean) => void` | ✓ | - | It was switched |
+
+```tsx
+<SettingSwitch id="smallModelMode" label={label} hint={hint} checked={isOn} onChange={setOn} />
 ```
 
 ---
 
 ### AdvancedSettings
 
-AI 高级参数设置，包括 temperature、请求版本和分析模式开关。小模型兼容模式仅用于整页书签分析。
+单个端点不常改的设置：请求版本（仅 OpenAI）和小模型兼容模式，默认收起。
 
 | Prop | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| aiConfig | `AIConfig` | ✓ | - | 当前 AI 配置 |
-| isOpen | `boolean` | ✓ | - | 高级设置是否展开 |
-| onOpenChange | `(open: boolean) => void` | ✓ | - | 展开状态变化回调 |
-| onUpdate | `(updates: Partial<AIConfig>) => void` | ✓ | - | 保存配置变更 |
+| endpoint | `AIEndpoint` | ✓ | - | 正在编辑的端点 |
+| onUpdate | `(updates: Pick<AIEndpoint, "apiMode" \| "smallModelMode">) => void` | ✓ | - | 保存变更 |
+
+- 「小模型兼容模式」默认关闭，按端点设置。开启后，使用这个端点的整页书签分析逐项生成标题、摘要、分类和标签；批量导入和批量整理每次请求只问一个书签的一项。图片及划词剪藏保持原有流程。请求次数更多，可能更慢。
 
 ```tsx
-<AdvancedSettings aiConfig={aiConfig} isOpen={isOpen} onOpenChange={setIsOpen} onUpdate={updateAIConfig} />
+<AdvancedSettings endpoint={endpoint} onUpdate={form.save} />
 ```
 
 ---

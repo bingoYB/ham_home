@@ -9,5 +9,6 @@ export * from "./skills/hamhome-feature-skill";
 export * from "./services/bookmark-analysis-service";
 export * from "./services/category-generation-service";
 export * from "./services/clip-analysis-service";
+export * from "./services/library-analysis-service";
 export * from "./services/translation-service";
 export * from "./tools/safe-settings";

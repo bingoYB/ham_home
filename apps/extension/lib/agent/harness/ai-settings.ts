@@ -1,15 +1,19 @@
 import type { HarnessClient } from "@pi-web-harness/client";
 import type { ProviderInfo } from "@pi-web-harness/protocol";
 import { createLogger } from "@hamhome/utils";
-import type { AIConfig, AIProvider } from "@/types";
-import type { AIStatus } from "../ai-status";
-import { getDefaultModel } from "../provider-config";
+import { configStorage, DEFAULT_AI_CONFIG } from "@/lib/storage/config-storage";
+import type { AIConfig, AIEndpoint, AIEndpointSettings, AIProvider, AIScenario } from "@/types";
 import {
-  providerNeedsKey,
-  sameProfile,
-  toProviderProfile,
-  type ProviderSettings,
-} from "./provider-profiles";
+  endpointNeedsKey,
+  endpointProvider,
+  getDefaultEndpoint,
+  getEndpointModel,
+  listEndpoints,
+  resolveScenarioModel,
+  type ResolvedAIModel,
+} from "../ai-endpoints";
+import type { AIModelStatus, AIStatus } from "../ai-status";
+import { getEndpointName, sameProfile, toProviderProfile } from "./provider-profiles";
 
 const logger = createLogger({ namespace: "AgentHarnessSettings" });
 
@@ -75,14 +79,24 @@ async function storeWithoutKey(read: LegacyAIConfig): Promise<void> {
 
 async function putProfile(
   client: SettingsClient,
-  settings: ProviderSettings,
+  endpoint: AIEndpoint,
   existing: ProviderInfo[],
 ): Promise<void> {
-  const current = existing.find((provider) => provider.id === settings.provider);
-  const profile = toProviderProfile(settings, current);
+  const current = existing.find((provider) => provider.id === endpoint.id);
+  const profile = toProviderProfile(endpoint);
   if (!current || !sameProfile(current, profile)) {
     await client.providers.put(profile);
   }
+}
+
+/** The AI settings as stored, or null while the user never saved any. */
+export async function readAISettings(): Promise<{ config: AIConfig; settings: AIEndpointSettings } | null> {
+  const [config, settings] = await Promise.all([
+    storage.getItem<AIConfig>(AI_CONFIG_KEY),
+    configStorage.getAIEndpoints(),
+  ]);
+  if (!config && settings.endpoints.length === 0) return null;
+  return { config: config ?? DEFAULT_AI_CONFIG, settings };
 }
 
 /**
@@ -105,21 +119,19 @@ export async function migrateAISettings(client: SettingsClient): Promise<void> {
 
   for (const [provider, connection] of Object.entries(connections) as [AIProvider, LegacyConnection][]) {
     if (!connection || provider === config?.provider) continue;
-    await putProfile(client, { provider, ...connection }, existing);
+    await putProfile(client, { ...connection, id: provider, provider }, existing);
     if (connection.apiKey?.trim()) {
       await client.providers.setCredential(provider, connection.apiKey.trim());
     }
   }
 
   if (config) {
-    await putProfile(client, config, existing);
+    const endpoint = getDefaultEndpoint(config);
+    await putProfile(client, endpoint, existing);
     if (config.apiKey?.trim()) {
-      await client.providers.setCredential(config.provider, config.apiKey.trim());
+      await client.providers.setCredential(endpoint.id, config.apiKey.trim());
     }
-    await client.models.setDefault({
-      providerId: config.provider,
-      modelId: config.model?.trim() || getDefaultModel(config.provider),
-    });
+    await client.models.setDefault({ providerId: endpoint.id, modelId: getEndpointModel(endpoint) });
     await storeWithoutKey(config);
   }
 
@@ -134,50 +146,106 @@ export async function migrateAISettings(client: SettingsClient): Promise<void> {
 }
 
 /**
- * Make the harness follow the synced AI config: the active provider's profile
- * (address, kind, model) and the default model. Runs at start and whenever
- * `sync:aiConfig` changes, here or on another device. Does nothing for a
- * config the user never saved.
- *
- * A key that shows up in the synced config later (written by a device still
- * on an older HamHome, or by a test fixture) moves into this device's vault
- * as well and is removed from synced storage.
+ * Move a key that shows up in the synced config later (written by a device
+ * still on an older HamHome, or by a test fixture) into this device's vault,
+ * and remove it from synced storage.
  */
-export async function applyAIConfig(client: SettingsClient, config?: AIConfig | null): Promise<void> {
-  const stored: LegacyAIConfig | null =
-    config ?? (await storage.getItem<LegacyAIConfig>(AI_CONFIG_KEY));
-  if (!stored) return;
-
-  const existing = await client.providers.list();
-  await putProfile(client, stored, existing);
-  if (stored.apiKey !== undefined) {
-    if (stored.apiKey.trim()) {
-      await client.providers.setCredential(stored.provider, stored.apiKey.trim());
-    }
-    // Strip it from the config as stored now, unless a newer write replaced it.
-    const latest = await storage.getItem<LegacyAIConfig>(AI_CONFIG_KEY);
-    if (latest && latest.provider === stored.provider && latest.apiKey === stored.apiKey) {
-      await storeWithoutKey(latest);
-    }
+async function moveStrayKey(client: SettingsClient, config: LegacyAIConfig): Promise<void> {
+  if (config.apiKey === undefined) return;
+  if (config.apiKey.trim()) {
+    const endpoint = getDefaultEndpoint(config);
+    await putProfile(client, endpoint, await client.providers.list());
+    await client.providers.setCredential(endpoint.id, config.apiKey.trim());
   }
-  const modelId = stored.model?.trim() || getDefaultModel(stored.provider);
-  const current = await client.models.getDefault();
-  if (current?.providerId !== stored.provider || current.modelId !== modelId) {
-    await client.models.setDefault({ providerId: stored.provider, modelId });
+  // Strip it from the config as stored now, unless a newer write replaced it.
+  const latest = await storage.getItem<LegacyAIConfig>(AI_CONFIG_KEY);
+  if (latest && latest.provider === config.provider && latest.apiKey === config.apiKey) {
+    await storeWithoutKey(latest);
   }
 }
 
 /**
- * What AI features can use now: a default model whose provider has a key, or
- * needs none.
+ * Whether HamHome made this profile for an added endpoint. A provider's plain
+ * id can also be a connection remembered for later, so it proves nothing.
+ */
+function isAddedEndpoint(id: string): boolean {
+  const provider = endpointProvider(id);
+  return provider !== undefined && provider !== id;
+}
+
+/**
+ * Make the harness follow the AI settings: a profile for every endpoint
+ * (address, kind, models), and the assistant's model as the default one. Runs
+ * at start and whenever the settings change, here or on another device. Does
+ * nothing while the user never saved any.
+ *
+ * An added endpoint that is gone from the settings was deleted, maybe on
+ * another device: its profile and key are deleted here too.
+ */
+export async function applyAISettings(client: SettingsClient, written?: AIConfig | null): Promise<void> {
+  const config = written ?? (await storage.getItem<LegacyAIConfig>(AI_CONFIG_KEY));
+  if (config) await moveStrayKey(client, config);
+
+  // Profiles are listed before the settings are read. A new endpoint is saved
+  // before its profile is made, so one listed here is in the settings by now.
+  const existing = await client.providers.list();
+  const stored = await readAISettings();
+  if (!stored) return;
+
+  const endpoints = listEndpoints(stored.config, stored.settings);
+  const usable = new Set<string>();
+  for (const endpoint of endpoints) {
+    try {
+      await putProfile(client, endpoint, existing);
+      usable.add(endpoint.id);
+    } catch (error) {
+      // An address that is still being typed must not hold up the other endpoints.
+      logger.warn("An AI endpoint cannot be used yet", { id: endpoint.id, error: String(error) });
+    }
+  }
+
+  const { endpoint, model } = resolveScenarioModel("assistant", stored.config, stored.settings);
+  const next = usable.has(endpoint.id) ? { providerId: endpoint.id, modelId: model } : null;
+  const current = await client.models.getDefault();
+  if (current?.providerId !== next?.providerId || current?.modelId !== next?.modelId) {
+    await client.models.setDefault(next);
+  }
+
+  const kept = new Set(endpoints.map((item) => item.id));
+  for (const { id } of existing) {
+    if (isAddedEndpoint(id) && !kept.has(id)) await client.providers.delete(id);
+  }
+}
+
+/**
+ * What AI features can use now: the default endpoint, and each scenario's own
+ * choice, with whether its endpoint has an address and the key it needs.
  */
 export async function readAIStatus(client: SettingsClient): Promise<AIStatus> {
-  const model = await client.models.getDefault();
-  if (!model) return { configured: false };
-  const provider = (await client.providers.list()).find((item) => item.id === model.providerId);
-  const configured =
-    !!provider && (provider.credential.configured || !providerNeedsKey(provider.id));
-  return { configured, providerId: model.providerId, modelId: model.modelId, endpoint: provider?.baseUrl };
+  const stored = await readAISettings();
+  if (!stored) return { configured: false };
+  const profiles = new Map((await client.providers.list()).map((profile) => [profile.id, profile]));
+  const statusOf = ({ endpoint, model }: ResolvedAIModel): AIModelStatus => {
+    const profile = profiles.get(endpoint.id);
+    return {
+      configured: !!profile && (profile.credential.configured || !endpointNeedsKey(endpoint.id)),
+      providerId: endpoint.id,
+      name: getEndpointName(endpoint),
+      modelId: model,
+      ...(profile?.baseUrl ? { endpoint: profile.baseUrl } : {}),
+    };
+  };
+
+  const scenarios = Object.fromEntries(
+    (Object.keys(stored.settings.scenarios) as AIScenario[]).map((scenario) => [
+      scenario,
+      statusOf(resolveScenarioModel(scenario, stored.config, stored.settings)),
+    ]),
+  );
+  return {
+    ...statusOf(resolveScenarioModel(undefined, stored.config, stored.settings)),
+    ...(Object.keys(scenarios).length > 0 ? { scenarios } : {}),
+  };
 }
 
 /**

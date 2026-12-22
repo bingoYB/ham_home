@@ -254,6 +254,30 @@ export class BookmarkStorage {
   }
 
   /**
+   * Updates several bookmarks, each with its own data, in a single write of the
+   * bookmark list. Bookmarks that no longer exist are left out.
+   * @returns the ids of the bookmarks that were updated
+   */
+  async updateBookmarks(
+    updates: ReadonlyArray<{ id: string; data: Omit<UpdateBookmarkInput, 'content'> }>
+  ): Promise<string[]> {
+    if (updates.length === 0) return [];
+    const dataById = new Map(updates.map(({ id, data }) => [id, data]));
+    const metaList: BookmarkMeta[] = await bookmarkMetaItem.getValue();
+    const now = Date.now();
+    const updated: string[] = [];
+    const nextList = metaList.map((meta: BookmarkMeta) => {
+      const data = dataById.get(meta.id);
+      if (!data) return meta;
+      updated.push(meta.id);
+      return { ...meta, ...data, updatedAt: now };
+    });
+
+    if (updated.length > 0) await bookmarkMetaItem.setValue(nextList);
+    return updated;
+  }
+
+  /**
    * 删除书签
    * @param permanent true 为彻底删除（清空全部关联数据并留下墓碑），false 为移入回收站
    */
@@ -895,7 +919,7 @@ export class BookmarkStorage {
 // Only these operations may touch mutable bookmark state. Local watches and pure
 // URL helpers stay in the caller; writes from every extension context go to one queue.
 const queuedMethods = [
-  'createBookmark', 'updateBookmark', 'deleteBookmark', 'restoreBookmark',
+  'createBookmark', 'updateBookmark', 'updateBookmarks', 'deleteBookmark', 'restoreBookmark',
   'purgeBookmarks', 'createCategory', 'updateCategory', 'deleteCategory',
   'createBookmarks', 'batchDeleteBookmarks', 'batchRestoreBookmarks',
   'batchAddTags', 'batchRemoveTags', 'batchChangeCategory', 'batchOperate',

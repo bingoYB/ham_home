@@ -333,9 +333,9 @@ export function useSavePanel({
       const config = await configStorage.getAIConfig();
       const settings = await configStorage.getSettings();
 
-      // AI is ready when this device has a default model and, where the
-      // provider needs one, a stored key (kept current by the background).
-      if (!(await isAIConfigured())) {
+      // AI is ready when the model of this scenario has an address and, where
+      // its endpoint needs one, a key on this device (kept current by the background).
+      if (!(await isAIConfigured(clipAnalysisKind === "image" ? "vision" : "save"))) {
         setAIStatus("disabled");
         return;
       }

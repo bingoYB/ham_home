@@ -1,9 +1,7 @@
 import type { ModelProfile, ProviderKind, ProviderProfile } from "@pi-web-harness/protocol";
-import type { AIConfig, AIProvider } from "@/types";
-import { getDefaultBaseUrl, getDefaultModel, requiresApiKey } from "../provider-config";
-
-/** The provider fields of the synced AI config that make a harness profile. */
-export type ProviderSettings = Pick<AIConfig, "provider" | "baseUrl" | "model" | "apiMode">;
+import type { AIEndpoint, AIProvider } from "@/types";
+import { getEndpointModels } from "../ai-endpoints";
+import { getDefaultBaseUrl } from "../provider-config";
 
 const PROVIDER_NAMES: Record<AIProvider, string> = {
   openai: "OpenAI",
@@ -50,8 +48,8 @@ function hasPath(url: string): boolean {
  * providerKindFor({ provider: "openai", apiMode: "responses" }); // "openai-responses"
  * ```
  */
-export function providerKindFor(settings: Pick<ProviderSettings, "provider" | "apiMode">): ProviderKind {
-  switch (settings.provider) {
+export function providerKindFor(endpoint: Pick<AIEndpoint, "provider" | "apiMode">): ProviderKind {
+  switch (endpoint.provider) {
     case "anthropic":
       return "anthropic-compatible";
     case "azure":
@@ -59,7 +57,7 @@ export function providerKindFor(settings: Pick<ProviderSettings, "provider" | "a
     case "google":
       return "openai-compatible";
     default:
-      return settings.apiMode === "responses" ? "openai-responses" : "openai-compatible";
+      return endpoint.apiMode === "responses" ? "openai-responses" : "openai-compatible";
   }
 }
 
@@ -94,34 +92,30 @@ export function toHarnessBaseUrl(provider: AIProvider, baseUrl?: string): string
   }
 }
 
+/** The name an endpoint is shown with: the user's own, or its provider's. */
+export function getEndpointName(endpoint: Pick<AIEndpoint, "name" | "provider">): string {
+  return endpoint.name?.trim() || (PROVIDER_NAMES[endpoint.provider] ?? endpoint.provider);
+}
+
 /**
- * The harness provider profile for the synced AI settings. The profile id is
- * ham_home's provider id, so each provider keeps its own key in the harness
- * vault. Models the profile already has are kept, and the selected one is
- * added.
+ * The harness provider profile of an endpoint. The profile id is the
+ * endpoint's, so each endpoint keeps a key of its own in the harness vault. It
+ * lists the models HamHome lets a feature or the chat choose, and no others.
  *
  * Example:
  * ```ts
- * toProviderProfile({ provider: "deepseek", model: "deepseek-chat" });
+ * toProviderProfile({ id: "deepseek", provider: "deepseek", model: "deepseek-chat" });
  * // { id: "deepseek", name: "DeepSeek", kind: "openai-compatible", baseUrl: "https://api.deepseek.com/v1", models: [{ id: "deepseek-chat", input: ["text", "image"] }] }
  * ```
  */
-export function toProviderProfile(
-  settings: ProviderSettings,
-  existing?: Pick<ProviderProfile, "models"> | null,
-): ProviderProfile {
-  const model = settings.model?.trim() || getDefaultModel(settings.provider);
-  const models = [...(existing?.models ?? [])];
-  if (!models.some((item) => item.id === model)) {
-    models.push({ id: model, input: MODEL_INPUT });
-  }
-  const baseUrl = toHarnessBaseUrl(settings.provider, settings.baseUrl);
+export function toProviderProfile(endpoint: AIEndpoint): ProviderProfile {
+  const baseUrl = toHarnessBaseUrl(endpoint.provider, endpoint.baseUrl);
   return {
-    id: settings.provider,
-    name: PROVIDER_NAMES[settings.provider] ?? settings.provider,
-    kind: providerKindFor(settings),
+    id: endpoint.id,
+    name: getEndpointName(endpoint),
+    kind: providerKindFor(endpoint),
     ...(baseUrl ? { baseUrl } : {}),
-    models,
+    models: getEndpointModels(endpoint).map((id) => ({ id, input: MODEL_INPUT })),
   };
 }
 
@@ -135,9 +129,4 @@ export function sameProfile(a: ProviderProfile, b: ProviderProfile): boolean {
     a.name === b.name &&
     ids(a) === ids(b)
   );
-}
-
-/** Whether a provider can answer without a key (Ollama on this machine). */
-export function providerNeedsKey(provider: string): boolean {
-  return provider in PROVIDER_NAMES ? requiresApiKey(provider as AIProvider) : true;
 }

@@ -1,47 +1,34 @@
-import { getFavicon } from "@hamhome/utils";
 import type {
+  AIScenario,
   AnalysisResult,
   LocalCategory,
   PageContent,
 } from "@/types";
 import {
   bookmarkAnalysisResultSchema,
-  type BookmarkAnalysisOutput,
   type BookmarkAnalysisPromptInput,
 } from "../prompts";
-import {
-  createAIRecommendedCategory,
-  matchCategoryByName,
-} from "../category-utils";
 import { getAgentErrorMessage } from "../errors";
-import { fetchPageContentForAI } from "../fetch-page-content";
 import { readAIPreferences } from "../ai-preferences";
 import { runAgentTask } from "../harness/run-task";
 import { analyzeBookmarkTask, toTaskPageContent } from "./bookmark-analysis-tasks";
-import { analyzeBookmarkField } from "./bookmark-field-analysis";
 import { analyzeBookmarkWithSmallModel } from "./small-model-bookmark-analysis";
-
-export type BookmarkOrganizeMode = "all" | "category" | "tags";
 
 export interface EnhancedAnalyzeInput {
   pageContent: PageContent;
-  mode?: BookmarkOrganizeMode;
+  /** What the analysis is for, which decides the model. Default: saving a page. */
+  scenario?: AIScenario;
   userCategories?: LocalCategory[];
   existingTags?: string[];
   signal?: AbortSignal;
 }
 
-export interface BookmarkAnalysisApplyResult {
-  description: string;
-  categoryId: string | null;
-  tags: string[];
-  newCategories: LocalCategory[];
-}
-
+/** Analyzes one page, as when it is saved. `libraryAnalysisService` is the one for many bookmarks. */
 class BookmarkAnalysisService {
   async analyzeBookmark(input: EnhancedAnalyzeInput): Promise<AnalysisResult> {
     input.signal?.throwIfAborted();
-    const preferences = await readAIPreferences();
+    const scenario = input.scenario ?? "save";
+    const preferences = await readAIPreferences(scenario);
 
     try {
       const promptInput: BookmarkAnalysisPromptInput = {
@@ -52,36 +39,11 @@ class BookmarkAnalysisService {
         presetTags: preferences.presetTags,
       };
       const temperature = preferences.temperature ?? 0.2;
-      let output: BookmarkAnalysisOutput;
-      if (input.mode === "category" || input.mode === "tags") {
-        // Targeted modes use a single-field command for every provider, without
-        // running the full structured analysis or unrelated small-model fields.
-        const fieldInput: BookmarkAnalysisPromptInput = {
-          ...promptInput,
-          userCategories: input.mode === "category" ? input.userCategories : undefined,
-          existingTags: input.mode === "tags" ? input.existingTags : undefined,
-          presetTags: input.mode === "tags" ? preferences.presetTags : undefined,
-        };
-        const value = await analyzeBookmarkField(
-          fieldInput, input.mode, temperature, input.signal,
-          { smallModelMode: preferences.smallModelMode },
-        );
-        output = {
-          title: "",
-          summary: "",
-          category: input.mode === "category" ? value as string : "",
-          tags: input.mode === "tags" ? value as string[] : [],
-        };
-      } else if (preferences.smallModelMode) {
-        output = await analyzeBookmarkWithSmallModel(promptInput, temperature, input.signal);
-      } else {
-        const result = await runAgentTask(
-          analyzeBookmarkTask,
-          { ...promptInput, temperature },
-          input.signal,
-        );
-        output = bookmarkAnalysisResultSchema.parse(result);
-      }
+      const output = preferences.smallModelMode
+        ? await analyzeBookmarkWithSmallModel(promptInput, temperature, input.signal, scenario)
+        : bookmarkAnalysisResultSchema.parse(
+            await runAgentTask(analyzeBookmarkTask, { ...promptInput, temperature, scenario }, input.signal),
+          );
 
       return {
         title: output.title.trim(),
@@ -93,85 +55,6 @@ class BookmarkAnalysisService {
       input.signal?.throwIfAborted();
       throw new Error(getAgentErrorMessage(error, "书签分析失败"));
     }
-  }
-
-  async analyzeBookmarkForLibrary(options: {
-    url: string;
-    title: string;
-    description?: string;
-    currentCategories: LocalCategory[];
-    existingTags?: string[];
-    shouldFetchPageContent?: boolean;
-    mode?: BookmarkOrganizeMode;
-    signal?: AbortSignal;
-  }): Promise<BookmarkAnalysisApplyResult> {
-    options.signal?.throwIfAborted();
-    let content = "";
-    if (options.shouldFetchPageContent) {
-      try {
-        content = await fetchPageContentForAI(options.url, options.signal);
-      } catch (error) {
-        options.signal?.throwIfAborted();
-        console.warn(`[BookmarkAnalysisService] Failed to fetch page content for ${options.url}, falling back to description. Error:`, error);
-        content = options.description || "";
-      }
-    }
-
-    options.signal?.throwIfAborted();
-    const hostname = (() => {
-      try {
-        return new URL(options.url).hostname;
-      } catch {
-        return "";
-      }
-    })();
-
-    const result = await this.analyzeBookmark({
-      pageContent: {
-        url: options.url,
-        title: options.title,
-        content,
-        htmlContent: "",
-        textContent: content,
-        excerpt: options.description || "",
-        favicon: hostname ? getFavicon(hostname) : "",
-        metadata: {},
-        isReaderable: !!content,
-      },
-      mode: options.mode,
-      userCategories: options.currentCategories,
-      existingTags: options.existingTags,
-      signal: options.signal,
-    });
-
-    options.signal?.throwIfAborted();
-    let categoryId: string | null = null;
-    let newCategories: LocalCategory[] = [];
-
-    if (options.mode !== "tags" && result.category) {
-      const matchedCategory = matchCategoryByName(
-        result.category,
-        options.currentCategories,
-      );
-
-      if (matchedCategory.matched) {
-        categoryId = matchedCategory.categoryId;
-      } else {
-        const createdCategory = await createAIRecommendedCategory(
-          result.category,
-          options.currentCategories,
-        );
-        categoryId = createdCategory.categoryId;
-        newCategories = createdCategory.newCategories;
-      }
-    }
-
-    return {
-      description: !options.mode || options.mode === "all" ? result.summary || "" : "",
-      categoryId,
-      tags: options.mode !== "category" ? result.tags || [] : [],
-      newCategories,
-    };
   }
 }
 

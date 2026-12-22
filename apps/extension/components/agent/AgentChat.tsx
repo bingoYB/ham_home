@@ -2,13 +2,13 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { HarnessClient } from "@pi-web-harness/client";
 import { Chat, type ChatSuggestion, type Labels } from "@pi-web-harness/ui-react";
+import { useAgentChatFeatures } from "@/hooks/useAgentChatFeatures";
 import { useAgentModelStatus } from "@/hooks/useAgentModelStatus";
 import { useDarkAncestor } from "@/hooks/useDarkAncestor";
 import type { UseGlobalAgentReturn } from "@/hooks/useGlobalAgent";
 import { AgentChatContext, type AgentChatContextValue } from "./AgentChatContext";
 import { AGENT_CHAT_RENDERERS, AGENT_CHAT_SLOTS, AGENT_CHAT_STYLES } from "./AgentChatSlots";
 import {
-  AGENT_CHAT_FEATURES,
   AGENT_CHAT_TOKENS,
   buildAgentChips,
   toChatLocale,
@@ -28,6 +28,7 @@ export function AgentChat({ agent, client, className }: AgentChatProps) {
   const { t, i18n } = useTranslation("ai");
   const { dark, ref } = useDarkAncestor();
   const { modelStatus } = useAgentModelStatus();
+  const { features } = useAgentChatFeatures(client);
   const { avatarState, close, openSettings, copyLinks } = agent;
 
   const labels = useMemo<Partial<Labels>>(
@@ -63,7 +64,7 @@ export function AgentChat({ agent, client, className }: AgentChatProps) {
           locale={toChatLocale(i18n.language)}
           theme={dark ? "dark" : "light"}
           tokens={AGENT_CHAT_TOKENS}
-          features={AGENT_CHAT_FEATURES}
+          features={features}
           labels={labels}
           slots={AGENT_CHAT_SLOTS}
           renderers={AGENT_CHAT_RENDERERS}

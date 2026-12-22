@@ -3,9 +3,10 @@ import { browser } from "wxt/browser";
 import { bookmarkStorage, configStorage } from "@/lib/storage";
 import { syncConfigStorage } from "@/lib/sync/sync-config-storage";
 import { getExtensionURL } from "@/utils/browser-api";
-import { getAIStatus } from "../ai-status";
+import { AI_SCENARIOS, endpointNeedsKey, getEndpointModels, listEndpoints } from "../ai-endpoints";
+import { getAIStatus, getScenarioStatus } from "../ai-status";
 import { getAgentClient } from "../harness/agent-client";
-import { providerNeedsKey } from "../harness/provider-profiles";
+import { getEndpointName } from "../harness/provider-profiles";
 import { createChatSearchTools } from "./chat-search-tools";
 import { constrainEmbeddingDimensions, sanitizeSafeSettingsUpdate } from "./safe-settings";
 import {
@@ -49,9 +50,10 @@ function hasPatch(value: Record<string, unknown>): boolean {
 }
 
 async function getSafeSettingsSnapshot() {
-  const [settings, aiConfig, embeddingConfig, webdavConfig, aiStatus] = await Promise.all([
+  const [settings, aiConfig, aiEndpoints, embeddingConfig, webdavConfig, aiStatus] = await Promise.all([
     configStorage.getSettings(),
     configStorage.getAIConfig(),
+    configStorage.getAIEndpoints(),
     configStorage.getEmbeddingConfig(),
     syncConfigStorage.getConfig(),
     getAIStatus(),
@@ -76,6 +78,18 @@ async function getSafeSettingsSnapshot() {
       hasBaseUrl: !!aiConfig.baseUrl?.trim(),
       privacyDomainCount: aiConfig.privacyDomains?.length || 0,
     },
+    // The first is the default. Read only: the user manages them in the AI settings page.
+    aiEndpoints: listEndpoints(aiConfig, aiEndpoints).map((endpoint) => ({
+      name: getEndpointName(endpoint),
+      provider: endpoint.provider,
+      models: getEndpointModels(endpoint),
+    })),
+    aiModelByScenario: Object.fromEntries(
+      AI_SCENARIOS.map((scenario) => {
+        const { name, modelId, configured } = getScenarioStatus(aiStatus, scenario);
+        return [scenario, { endpoint: name, model: modelId, ready: configured }];
+      }),
+    ),
     embeddingConfig: {
       enabled: embeddingConfig.enabled,
       provider: embeddingConfig.provider,
@@ -134,9 +148,15 @@ async function rejectUnreadyProvider(
   provider: string | undefined,
 ): Promise<{ scope: "aiConfig"; key: string; reason: string } | null> {
   if (!provider) return null;
-  const providers = await getAgentClient().providers.list();
-  const ready = providers.find((item) => item.id === provider);
-  if (ready && (ready.credential.configured || !providerNeedsKey(provider))) return null;
+  const [providers, config, endpoints] = await Promise.all([
+    getAgentClient().providers.list(),
+    configStorage.getAIConfig(),
+    configStorage.getAIEndpoints(),
+  ]);
+  // Switching picks the provider's endpoint from the list when there is one.
+  const id = listEndpoints(config, endpoints).find((item) => item.provider === provider)?.id ?? provider;
+  const ready = providers.find((item) => item.id === id);
+  if (ready && (ready.credential.configured || !endpointNeedsKey(id))) return null;
   return {
     scope: "aiConfig",
     key: "provider",

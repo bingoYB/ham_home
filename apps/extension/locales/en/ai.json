@@ -111,8 +111,7 @@
     "modelNotFound": "Model not found",
     "rateLimited": "Too many requests, please try again later",
     "timeout": "Request timeout",
-    "bookmarkNotFound": "The bookmark no longer exists or has been deleted",
-    "emptyResult": "The model returned no usable summary, category, or tags"
+    "bookmarkNotFound": "The bookmark no longer exists or has been deleted"
   },
   "success": {
     "configSaved": "Configuration saved",

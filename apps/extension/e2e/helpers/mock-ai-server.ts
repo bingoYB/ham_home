@@ -10,6 +10,8 @@ export interface MockChatReply {
   chunkDelayMs?: number;
   /** Delay the response (before the first streamed chunk), allowing cancellation to be observed. */
   responseDelayMs?: number;
+  /** Refuses the request with this HTTP status and message instead of answering it. */
+  error?: { status: number; message: string };
 }
 
 export interface MockChatRequest {
@@ -32,10 +34,18 @@ export interface MockAiServer {
   requests: MockChatRequest[];
   /** Queues the reply for the next chat completion; the last queued reply is reused. */
   enqueueReply(reply: MockChatReply): void;
+  /**
+   * Answers every chat completion by its prompt, for requests that arrive in no
+   * certain order. Takes the place of the queued replies.
+   */
+  answerWith(answer: (prompt: string, index: number) => MockChatReply): void;
   close(): Promise<void>;
 }
 
 const DEFAULT_REPLY: MockChatReply = { chunks: ["OK"] };
+/** A page as `/fixture/*` serves it: what it is about, between parts that every page of a site repeats. */
+const FIXTURE_PAGE = `<html><body><nav>Fixture navigation</nav>
+<main><p>A page about bookmark management.</p></main><footer>Fixture footer</footer></body></html>`;
 
 /**
  * Starts a local OpenAI-compatible `/v1/chat/completions` mock on a free
@@ -54,6 +64,7 @@ export async function startMockAiServer(): Promise<MockAiServer> {
   const requests: MockChatRequest[] = [];
   const replies: MockChatReply[] = [];
   const nextReply = () => (replies.length > 1 ? replies.shift()! : replies[0] ?? DEFAULT_REPLY);
+  let answer: ((prompt: string, index: number) => MockChatReply) | undefined;
 
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -62,7 +73,7 @@ export async function startMockAiServer(): Promise<MockAiServer> {
     }
     if (req.method === "GET" && req.url?.startsWith("/fixture/")) {
       res.writeHead(200, { "content-type": "text/html" });
-      res.end("<html><body>A page about bookmark management.</body></html>");
+      res.end(FIXTURE_PAGE);
       return;
     }
     if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
@@ -76,7 +87,7 @@ export async function startMockAiServer(): Promise<MockAiServer> {
       request.aborted = !request.completed;
     });
 
-    const reply = nextReply();
+    const reply = answer?.(promptOf(request), requests.length - 1) ?? nextReply();
     if (reply.responseDelayMs) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, reply.responseDelayMs);
@@ -84,7 +95,11 @@ export async function startMockAiServer(): Promise<MockAiServer> {
       });
       if (res.destroyed) return;
     }
-    if (request.body.stream) {
+    if (reply.error) {
+      res.writeHead(reply.error.status, { "content-type": "application/json" });
+      request.completed = true;
+      res.end(JSON.stringify({ error: { message: reply.error.message } }));
+    } else if (request.body.stream) {
       await streamReply(res, reply, request);
     } else {
       res.writeHead(200, { "content-type": "application/json" });
@@ -102,12 +117,24 @@ export async function startMockAiServer(): Promise<MockAiServer> {
     enqueueReply: (reply) => {
       replies.push(reply);
     },
+    answerWith: (next) => {
+      answer = next;
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
         server.close(() => resolve());
       }),
   };
+}
+
+/** All text of a chat completion request, the system prompt first. */
+export function promptOf({ body }: MockChatRequest): string {
+  const textOf = (content: unknown): string =>
+    typeof content === "string" ? content
+      : Array.isArray(content) ? content.map((part: { text?: string }) => part.text ?? "").join("")
+        : "";
+  return (body.messages ?? []).map(({ content }) => textOf(content)).join("\n");
 }
 
 /**

@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@hamhome/ui";
-import type { BookmarkOrganizeMode } from "@/lib/agent/services/bookmark-analysis-service";
+import type { BookmarkOrganizeMode } from "@/types";
 
 interface BatchAIOrganizeButtonProps {
   isProcessing: boolean;

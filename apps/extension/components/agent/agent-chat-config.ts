@@ -6,11 +6,13 @@
 import type { ChatFeatures, ChatTokens } from "@pi-web-harness/ui-react";
 import type { AgentSource } from "@/lib/agent/agent-sources";
 
-/** Settings are HamHome's own page; images are not offered to the assistant. */
+/**
+ * Settings are HamHome's own page; images are not offered to the assistant.
+ * `useAgentChatFeatures` adds the model picker when there are models to choose from.
+ */
 export const AGENT_CHAT_FEATURES: ChatFeatures = {
   sessions: true,
   settings: false,
-  modelPicker: false,
   attachments: false,
   launcher: false,
 };

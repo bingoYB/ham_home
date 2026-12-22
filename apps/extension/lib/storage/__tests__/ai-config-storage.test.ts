@@ -6,8 +6,15 @@ const state = vi.hoisted(() => ({
 }));
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+/** The keys of each write that covered several items at once. */
+const joinedWrites: string[][] = [];
 vi.stubGlobal("storage", {
+  setItems: async (items: { item: { key: string }; value: unknown }[]) => {
+    joinedWrites.push(items.map(({ item }) => item.key));
+    for (const { item, value } of items) state.items.set(item.key, clone(value));
+  },
   defineItem: (key: string, { fallback }: { fallback: unknown }) => ({
+    key,
     getValue: async () => clone(state.items.get(key) ?? fallback),
     setValue: async (value: unknown) => {
       if (state.failKey === key) {
@@ -108,5 +115,69 @@ describe("AI provider connection persistence", () => {
     expect(await configStorage.setAIConfig({ provider: "custom" })).toMatchObject({
       baseUrl: "", model: "gpt-4o-mini",
     });
+  });
+});
+
+describe("AI endpoints", () => {
+  const ollama = { id: "ollama-k3f9ab", provider: "ollama" as const, baseUrl: "http://localhost:11434/v1", model: "qwen3:4b" };
+
+  beforeEach(async () => {
+    state.items.clear();
+    state.failKey = "";
+    joinedWrites.length = 0;
+    await configStorage.setAIConfig({ provider: "openai", model: "gpt-4o", temperature: 0.7 });
+  });
+
+  it("keeps the default endpoint in the AI config and the others beside it", async () => {
+    await configStorage.saveAIEndpoint(ollama);
+    await configStorage.setAIScenario("batch", { endpointId: ollama.id });
+    expect(state.items.get("sync:aiEndpoints")).toEqual({
+      endpoints: [ollama],
+      scenarios: { batch: { endpointId: ollama.id } },
+    });
+    expect(state.items.get("sync:aiConfig")).toMatchObject({ provider: "openai", model: "gpt-4o" });
+
+    await configStorage.saveAIEndpoint({ id: "openai", provider: "openai", model: "gpt-4.1", models: ["gpt-4o"] });
+    expect(await configStorage.getAIConfig()).toMatchObject({
+      provider: "openai", model: "gpt-4.1", temperature: 0.7, endpoint: { id: "openai", models: ["gpt-4o"] },
+    });
+  });
+
+  it("changes the default endpoint in one write", async () => {
+    await configStorage.saveAIEndpoint(ollama);
+    await configStorage.setDefaultAIEndpoint(ollama.id);
+    expect(joinedWrites).toEqual([["sync:aiConfig", "sync:aiEndpoints"]]);
+    expect(await configStorage.getAIConfig()).toMatchObject({
+      provider: "ollama", model: "qwen3:4b", temperature: 0.7, endpoint: { id: ollama.id },
+    });
+    expect((await configStorage.getAIEndpoints()).endpoints).toMatchObject([{ id: "openai", model: "gpt-4o" }]);
+  });
+
+  it("deletes an endpoint with the choices that named it, but never the default one", async () => {
+    await configStorage.saveAIEndpoint(ollama);
+    await configStorage.setAIScenario("batch", { endpointId: ollama.id });
+    await configStorage.deleteAIEndpoint("openai");
+    expect(await configStorage.getAIConfig()).toMatchObject({ provider: "openai" });
+    await configStorage.deleteAIEndpoint(ollama.id);
+    expect(await configStorage.getAIEndpoints()).toEqual({ endpoints: [], scenarios: {} });
+  });
+
+  it("does not lose an edit made while another one is being saved", async () => {
+    await Promise.all([
+      configStorage.saveAIEndpoint(ollama),
+      configStorage.setAIScenario("batch", { endpointId: ollama.id }),
+      configStorage.setAIConfig({ model: "gpt-4.1" }),
+    ]);
+    expect(await configStorage.getAIEndpoints()).toEqual({
+      endpoints: [ollama],
+      scenarios: { batch: { endpointId: ollama.id } },
+    });
+    expect(await configStorage.getAIConfig()).toMatchObject({ model: "gpt-4.1" });
+  });
+
+  it("clears every endpoint when AI settings are reset", async () => {
+    await configStorage.saveAIEndpoint(ollama);
+    await configStorage.resetAIConfig();
+    expect(await configStorage.getAIEndpoints()).toEqual({ endpoints: [], scenarios: {} });
   });
 });

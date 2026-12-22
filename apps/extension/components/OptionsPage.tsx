@@ -28,16 +28,14 @@ export function OptionsPage() {
     availableLanguages,
     shortcuts,
     refreshShortcuts,
-    aiConfig,
+    aiSettings,
+    aiEndpoints,
     appSettings,
     syncConfig,
     syncStatus,
     storageInfo,
     activeTab,
     handleTabChange,
-    isAdvancedOpen,
-    setIsAdvancedOpen,
-    isTesting,
     showClearDialog,
     setShowClearDialog,
     showClearBookmarkDialog,
@@ -51,9 +49,6 @@ export function OptionsPage() {
     isClearingRemote,
     relativeSyncTime,
     isClearingAll,
-    testResult,
-    newTag,
-    setNewTag,
     customFilters,
     filterDialogOpen,
     setFilterDialogOpen,
@@ -61,17 +56,6 @@ export function OptionsPage() {
     setEditingFilter,
     deleteFilterTarget,
     setDeleteFilterTarget,
-    localApiKey,
-    setLocalApiKey,
-    localBaseUrl,
-    setLocalBaseUrl,
-    localModel,
-    setLocalModel,
-    modelSelectorOpen,
-    setModelSelectorOpen,
-    remoteModels,
-    isFetchingModels,
-    modelFetchResult,
     embeddingConfig,
     localEmbeddingApiKey,
     setLocalEmbeddingApiKey,
@@ -104,27 +88,14 @@ export function OptionsPage() {
     setLocalWebdavE2e,
     isSyncing,
     setIsSyncing,
-    updateAIConfig,
     updateAppSettings,
     updateSyncConfig,
     updateEmbeddingConfig,
-    onTestConnection: handleTestConnection,
-    onFetchModels: handleFetchModels,
-    recommendedModels,
-    isSwitchingProvider,
-    onProviderChange,
-    onSaveApiKey,
-    onClearApiKey,
-    apiKeyConfigured,
-    onSaveModel,
     onClearAllData: handleClearData,
     onClearBookmarkData: handleClearBookmarkData,
     onClearSnapshotData: handleClearSnapshotData,
     onClearRemoteData: handleClearRemoteData,
     onExport: handleExport,
-    onAddTag: handleAddTag,
-    onRemoveTag: handleRemoveTag,
-    onKeyDown: handleKeyDown,
     onTestEmbeddingConnection: handleTestEmbeddingConnection,
     onIncrementalRebuild: handleIncrementalRebuild,
     onFullRebuild: handleFullRebuild,
@@ -166,22 +137,9 @@ export function OptionsPage() {
 
         <TabsContent value="ai" className="space-y-6 mt-6">
           <AITab
-            aiConfig={aiConfig}
+            aiSettings={aiSettings}
+            aiEndpoints={aiEndpoints}
             embeddingConfig={embeddingConfig}
-            localApiKey={localApiKey}
-            apiKeyConfigured={apiKeyConfigured}
-            localBaseUrl={localBaseUrl}
-            localModel={localModel}
-            modelSelectorOpen={modelSelectorOpen}
-            isFetchingModels={isFetchingModels}
-            remoteModels={remoteModels}
-            modelFetchResult={modelFetchResult}
-            isTesting={isTesting}
-            testResult={testResult}
-            isAdvancedOpen={isAdvancedOpen}
-            newTag={newTag}
-            recommendedModels={recommendedModels}
-            isSwitchingProvider={isSwitchingProvider}
             vectorStats={vectorStats}
             isLoadingStats={isLoadingStats}
             isRebuilding={isRebuilding}
@@ -192,26 +150,10 @@ export function OptionsPage() {
             localEmbeddingModel={localEmbeddingModel}
             isEmbeddingTesting={isEmbeddingTesting}
             embeddingTestResult={embeddingTestResult}
-            setLocalApiKey={setLocalApiKey}
-            setLocalBaseUrl={setLocalBaseUrl}
-            setLocalModel={setLocalModel}
-            setModelSelectorOpen={setModelSelectorOpen}
-            setIsAdvancedOpen={setIsAdvancedOpen}
-            setNewTag={setNewTag}
             setLocalEmbeddingApiKey={setLocalEmbeddingApiKey}
             setLocalEmbeddingBaseUrl={setLocalEmbeddingBaseUrl}
             setLocalEmbeddingModel={setLocalEmbeddingModel}
-            updateAIConfig={updateAIConfig}
-            onProviderChange={onProviderChange}
-            onSaveApiKey={() => void onSaveApiKey()}
-            onClearApiKey={() => void onClearApiKey()}
-            onSaveModel={onSaveModel}
             updateEmbeddingConfig={updateEmbeddingConfig}
-            onTestConnection={handleTestConnection}
-            onFetchModels={handleFetchModels}
-            onAddTag={handleAddTag}
-            onRemoveTag={handleRemoveTag}
-            onKeyDown={handleKeyDown}
             onTestEmbeddingConnection={handleTestEmbeddingConnection}
             onIncrementalRebuild={handleIncrementalRebuild}
             onFullRebuild={() => setShowFullRebuildDialog(true)}

@@ -143,6 +143,9 @@ export const PROVIDER_DEFAULTS: Record<AIProvider, ProviderConfig> = {
   },
 };
 
+/** Every provider, in the order the settings page offers them. */
+export const AI_PROVIDERS = Object.keys(PROVIDER_DEFAULTS) as AIProvider[];
+
 export const EMBEDDING_PROVIDER_DEFAULTS: Record<
   AIProvider,
   EmbeddingProviderConfig
@@ -218,6 +221,11 @@ export const EMBEDDING_PROVIDER_DEFAULTS: Record<
     supportsEmbedding: true,
   },
 };
+
+/** Whether a string is one of the providers HamHome knows. */
+export function isAIProvider(value: string): value is AIProvider {
+  return Object.hasOwn(PROVIDER_DEFAULTS, value);
+}
 
 /**
  * 获取 provider 的默认模型。

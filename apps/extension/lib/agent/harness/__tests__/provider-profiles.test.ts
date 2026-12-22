@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   providerKindFor,
-  providerNeedsKey,
   sameProfile,
   toHarnessBaseUrl,
   toProviderProfile,
@@ -34,33 +33,39 @@ describe("provider profiles", () => {
     expect(toHarnessBaseUrl("custom", "  ")).toBe("");
   });
 
-  it("makes one profile per provider and keeps models it already has", () => {
-    const profile = toProviderProfile(
-      { provider: "deepseek", model: "deepseek-reasoner" },
-      { models: [{ id: "deepseek-chat" }] },
-    );
-    expect(profile).toEqual({
+  it("makes one profile per endpoint, with the models that can be chosen", () => {
+    expect(
+      toProviderProfile({
+        id: "deepseek",
+        provider: "deepseek",
+        model: "deepseek-reasoner",
+        models: ["deepseek-chat", "deepseek-reasoner"],
+      }),
+    ).toEqual({
       id: "deepseek",
       name: "DeepSeek",
       kind: "openai-compatible",
       baseUrl: "https://api.deepseek.com/v1",
-      models: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner", input: ["text", "image"] }],
+      models: [
+        { id: "deepseek-reasoner", input: ["text", "image"] },
+        { id: "deepseek-chat", input: ["text", "image"] },
+      ],
     });
-    expect(toProviderProfile({ provider: "custom", model: "" })).toMatchObject({
+    expect(toProviderProfile({ id: "custom", provider: "custom", model: "" })).toMatchObject({
       models: [{ id: "gpt-4o-mini" }],
     });
-    expect(toProviderProfile({ provider: "custom", model: "m" })).not.toHaveProperty("baseUrl");
+    expect(toProviderProfile({ id: "custom", provider: "custom", model: "m" })).not.toHaveProperty("baseUrl");
+  });
+
+  it("keeps the endpoints of one provider apart, under the user's own names", () => {
+    expect(
+      toProviderProfile({ id: "openai-k3f9ab", name: " Work ", provider: "openai", model: "gpt-4o" }),
+    ).toMatchObject({ id: "openai-k3f9ab", name: "Work", kind: "openai-compatible" });
   });
 
   it("tells when a profile would change", () => {
-    const profile = toProviderProfile({ provider: "openai", model: "gpt-4o" });
+    const profile = toProviderProfile({ id: "openai", provider: "openai", model: "gpt-4o" });
     expect(sameProfile(profile, { ...profile, models: [...profile.models].reverse() })).toBe(true);
     expect(sameProfile(profile, { ...profile, baseUrl: "https://gateway.example.com/v1" })).toBe(false);
-  });
-
-  it("knows which providers run without a key", () => {
-    expect(providerNeedsKey("ollama")).toBe(false);
-    expect(providerNeedsKey("openai")).toBe(true);
-    expect(providerNeedsKey("someone-else")).toBe(true);
   });
 });

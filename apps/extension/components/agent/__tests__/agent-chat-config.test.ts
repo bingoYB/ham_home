@@ -17,11 +17,10 @@ const source = (bookmarkId: string, url = `https://${bookmarkId}.dev`) => ({
 });
 
 describe("agent chat config", () => {
-  it("keeps settings, model picking and images out of the chat", () => {
+  it("keeps settings and images out of the chat", () => {
     expect(AGENT_CHAT_FEATURES).toMatchObject({
       sessions: true,
       settings: false,
-      modelPicker: false,
       attachments: false,
       launcher: false,
     });

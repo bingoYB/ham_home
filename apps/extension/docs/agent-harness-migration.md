@@ -85,7 +85,7 @@ pi-web-harness（`@pi-web-harness/*`，基于 pi-agent-core 与 pi-ai）的方�
    - Azure → `azure-openai`，`…/openai` 补成 `…/openai/v1`，模型名即部署名；
    - 原来的模型写进 profile，当前 provider 的模型设为默认模型。
 3. 有 Key 的写进 vault（`providers.setCredential`，AES-GCM 加密保存在本机 IndexedDB），然后从 `sync:aiConfig` 和 `local:aiProviderConnections` 删除 `apiKey`（其他字段保留，切换 provider 时仍用来恢复地址和模型）。
-   之后若同步配置里又出现 `apiKey`（旧版本设备写入，或测试数据），background 同样把它移入本机 vault 并从同步配置删除（`applyAIConfig`）。
+   之后若同步配置里又出现 `apiKey`（旧版本设备写入，或测试数据），background 同样把它移入本机 vault 并从同步配置删除（`applyAISettings`）。
    删除 Key 要把配置读出再写回，扩展存储没有“比较后写入”：若读写之间有新的写入（设置页、其他设备），会被覆盖。
    因此写回后查看这次写入替换掉的值（变更事件的旧值），不是刚读到的那份就把它写回去（`storeWithoutKey`）。
 4. `sync:aiConfig` 里保留非机密字段（provider、Base URL、模型、温度、开关、预设标签等）。
@@ -107,7 +107,8 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
 
 - 对话历史导入：见上，harness 缺少 `sessions.import`。
 - 工具 `label` 在 run 开始时读取；HamHome 切换语言后，已开始的 run 仍用旧语言的标签。
-- 小模型模式的 `maxTokens` 依赖端点遵守输出上限；部分网关会忽略。
+- 小模型模式和本地模型批量分析的 `maxTokens` 依赖端点遵守输出上限。harness 按 OpenAI 的新写法发送 `max_completion_tokens`，Ollama 会直接忽略它，
+  回答一旦重复就停不下来；所以对 OpenAI、Azure 以外的服务改发 `max_tokens`（`harness/adaptive-fetch.ts`）。
 - harness 需要 `AbortSignal.any`：Firefox 最低版本从 109 提到 128（ESR），Chrome 加 `minimum_chrome_version: 116`。
 - `@pi-web-harness/*` 以 `^1.0.0` 从 npm 安装。迁移期间曾用 `link:` 指向本机检出目录，1.0.0 发布后已改掉。
 - 任务输出校验失败（`INVALID_TASK_OUTPUT`）的原因只在英文错误消息里（`Task "…" returned an invalid result: <原因>. Model reply: …`）。
@@ -120,11 +121,12 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
   副作用：端点明确说只读文字的模型也被覆盖，结果同样是服务端报错。
 - `@pi-web-harness/ui-react` 的输入框按内容自动调整高度，只在内容变化时测量；在 `display: none` 的容器里测量会得到约 2px，显示后不会恢复。
   HamHome 收起助手窗口时改用 `visibility: hidden` + `inert`，保持布局，打开时尺寸正确。
+  `Chat` 的根节点用 `all: initial` 重置样式，不继承外层的 `visibility`，收起后仍会画出来，所以还要加 `opacity: 0`。
 - `azure-openai` 只走 Responses API；老的 Chat Completions 部署需要用自定义 OpenAI 兼容地址。
 - 体积：background 增加约 431 KB（gzip 约 180 KB）。主要来自 pi-ai 打包的官方 OpenAI / Anthropic SDK：
   只打包四种模型接入就有约 770 KB（gzip 196 KB），只保留 OpenAI 兼容一种也有约 499 KB（gzip 120 KB）；host 本身约 150 KB（gzip 47 KB）。
-- 设置变更是异步应用到 harness 的：background 按写入顺序依次应用 `sync:aiConfig`，并在 `local:aiStatus.endpoint` 写出当前生效的地址。
-  改完地址后立刻（约百毫秒内）发起的任务可能仍用旧地址；e2e 的 `pointAiConfigToMock` 会等 `endpoint` 生效。
+- 设置变更是异步应用到 harness 的：background 按写入顺序依次应用 `sync:aiConfig` 和 `sync:aiEndpoints`，并在 `local:aiStatus.endpoint` 写出当前生效的地址。
+  一次性任务会先等已收到的变更应用完；对话不等，改完地址后立刻（约百毫秒内）发出的消息可能仍用旧地址。e2e 的 `pointAiConfigToMock` 会等 `endpoint` 生效。
   `aiStatus` 的刷新互不重叠（`createAIStatusRefresher`）：刷新进行中又收到变更时，结束后再读一次，旧的读取结果不会覆盖新的。
 
 ## 6. 验证结果
@@ -141,3 +143,12 @@ Embedding 的 Key 不在本次范围内，仍按原方式保存。
     页内保存的书签分析任务；页内书签面板（content-script 客户端）打开、对话、一次工具确认后执行删除。
   - Firefox（5 项）：同上，但不含扩展主页的对话和确认（Playwright 无法驱动 Firefox 的 `moz-extension://` 页面），
     Firefox 的扩展主页只有构建，没有实测。
+
+## 7. 迁移之后的变化
+
+- **多个端点**：一个服务商可以有多个端点，每个端点对应一个 harness provider，id 是端点 ID（`<provider>` 或 `<provider>-<随机后缀>`），
+  不再总是预设名。默认端点仍保存在 `sync:aiConfig`，旧版本的设备照常使用；其他端点和各功能的模型在 `sync:aiEndpoints`。
+- **按功能选模型**：harness 的 task 可以在 `prepare` 里返回 `model`，HamHome 用它给每个 task 指定场景对应的模型（`harness/task-models.ts`）。
+- **对话里选模型**：用 `Chat` 自带的 `modelPicker`。1.0.0 的选项显示为 `<provider id> / <模型>`；显示端点名称需要 harness 在模型信息里带上服务商名称。
+
+数据结构、场景和批量分析见 `docs/components.md` 的 config-storage 与 Agent Services。

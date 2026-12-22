@@ -7,6 +7,7 @@ import {
   SelectValue,
   Label,
 } from "@hamhome/ui";
+import { AI_PROVIDERS } from "@/lib/agent/provider-config";
 import type { AIProvider } from "@/types";
 
 interface ProviderSelectProps {
@@ -26,20 +27,11 @@ export function ProviderSelect({ value, onChange, disabled }: ProviderSelectProp
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="openai">{t("settings:settings.providers.openai")}</SelectItem>
-          <SelectItem value="anthropic">{t("settings:settings.providers.anthropic")}</SelectItem>
-          <SelectItem value="google">{t("settings:settings.providers.google")}</SelectItem>
-          <SelectItem value="azure">{t("settings:settings.providers.azure")}</SelectItem>
-          <SelectItem value="deepseek">{t("settings:settings.providers.deepseek")}</SelectItem>
-          <SelectItem value="groq">{t("settings:settings.providers.groq")}</SelectItem>
-          <SelectItem value="mistral">{t("settings:settings.providers.mistral")}</SelectItem>
-          <SelectItem value="moonshot">{t("settings:settings.providers.moonshot")}</SelectItem>
-          <SelectItem value="zhipu">{t("settings:settings.providers.zhipu")}</SelectItem>
-          <SelectItem value="hunyuan">{t("settings:settings.providers.hunyuan")}</SelectItem>
-          <SelectItem value="nvidia">{t("settings:settings.providers.nvidia")}</SelectItem>
-          <SelectItem value="siliconflow">{t("settings:settings.providers.siliconflow")}</SelectItem>
-          <SelectItem value="ollama">{t("settings:settings.providers.ollama")}</SelectItem>
-          <SelectItem value="custom">{t("settings:settings.providers.custom")}</SelectItem>
+          {AI_PROVIDERS.map((provider) => (
+            <SelectItem key={provider} value={provider}>
+              {t(`settings:settings.providers.${provider}`)}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
       <p id="providerConnectionHint" className="text-xs text-muted-foreground">

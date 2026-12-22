@@ -135,10 +135,12 @@ export function useInPageSave(): UseInPageSaveResult {
           trigger?.clip,
         );
 
+        const clip = trigger?.clip;
+        const isImageClip = clip?.type === "image" && !!clip.imageSourceUrl;
         const [bookmark, aiConfig, aiReady] = await Promise.all([
           bookmarkStorage.getBookmarkByUrl(content.url),
           configStorage.getAIConfig(),
-          isAIConfigured(),
+          isAIConfigured(isImageClip ? "vision" : "save"),
         ]);
 
         if (!isCurrent()) return;
@@ -148,8 +150,6 @@ export function useInPageSave(): UseInPageSaveResult {
 
         // 预判是否会执行 AI 分析：不会分析时直接展示表单，避免空等
         // 剪藏以图片 / 选中文字本身为分析主体，与来源页是否有正文无关
-        const clip = trigger?.clip;
-        const isImageClip = clip?.type === "image" && !!clip.imageSourceUrl;
         const isHighlightClip = clip?.type === "highlight" && !!clip.text?.trim();
         const hasAnalyzableSubject =
           isImageClip ||

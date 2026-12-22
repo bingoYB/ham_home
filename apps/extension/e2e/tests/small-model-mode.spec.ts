@@ -118,8 +118,9 @@ test("small model batch analysis sends one bookmark at a time", async ({
       createBookmarkFixture({ id: "batch-one", url: `${fixtureUrl}/one`, title: "Page One" }),
       createBookmarkFixture({ id: "batch-two", url: `${fixtureUrl}/two`, title: "Page Two" }),
     ]);
-    server.enqueueReply({ chunks: ["标题"], responseDelayMs: 2_000 });
-    for (const response of ["第一条摘要。", "开发", "工具", "标题", "第二条摘要。", "开发", "工具"]) {
+    // A bookmark keeps its title, so nobody asks for one.
+    server.enqueueReply({ chunks: ["第一条摘要。"], responseDelayMs: 2_000 });
+    for (const response of ["开发", "工具", "第二条摘要。", "开发", "工具"]) {
       server.enqueueReply({ chunks: [response] });
     }
 
@@ -134,7 +135,7 @@ test("small model batch analysis sends one bookmark at a time", async ({
     await expect.poll(async () => (await getBookmarks(extensionWorker)).filter(
       (bookmark) => bookmark.description === "第一条摘要。" || bookmark.description === "第二条摘要。",
     ).length).toBe(2);
-    expect(server.requests).toHaveLength(8);
+    expect(server.requests).toHaveLength(6);
   } finally {
     await server.close();
   }

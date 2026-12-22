@@ -32,7 +32,8 @@ const BESIDE_PLACEMENT: Record<PanelPosition, string> = {
  * (`visibility: hidden`, not `display: none`): the chat measures itself
  * while collapsed, such as the composer growing to fit its text when the
  * launcher bar hands a message over, and those sizes must be right when the
- * window opens.
+ * window opens. It is transparent as well: the root of the chat resets the
+ * properties it inherits, so `visibility` alone would leave the chat drawn.
  */
 export function AgentChatWindow({ agent, client, hidden, beside }: AgentChatWindowProps) {
   return (
@@ -40,7 +41,7 @@ export function AgentChatWindow({ agent, client, hidden, beside }: AgentChatWind
       className={cn(
         "fixed z-50",
         beside ? BESIDE_PLACEMENT[beside] : PAGE_PLACEMENT,
-        hidden && "invisible pointer-events-none",
+        hidden && "invisible opacity-0 pointer-events-none",
       )}
       data-slot="agent-chat-window"
       aria-hidden={hidden || undefined}

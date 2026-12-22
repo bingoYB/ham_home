@@ -125,6 +125,55 @@ export interface AIConfig {
   autoDetectPrivacy?: boolean; // 是否自动检测隐私页面（默认开启）
   enableImageAnalysis?: boolean; // 是否允许将图片剪藏发送给 AI 分析（默认开启）
   language?: Language; // AI 提示词语言
+  /**
+   * Who the default endpoint is; its connection is the fields above. Absent for
+   * a config saved before endpoints existed: the id is then the provider's.
+   */
+  endpoint?: Pick<AIEndpoint, "id" | "name" | "models">;
+}
+
+/**
+ * One AI service the user set up. API keys are never part of it: they live in
+ * the agent harness vault on this device only, under the endpoint's id.
+ */
+export interface AIEndpoint {
+  /** `<provider>` or `<provider>-<suffix>`; also the id of its harness profile. */
+  id: string;
+  /** The user's own name for it. Absent: the provider's name is shown. */
+  name?: string;
+  provider: AIProvider;
+  baseUrl?: string;
+  /** The model it answers with unless another one is chosen. */
+  model?: string;
+  /** More models of the same service that features and the chat can choose. */
+  models?: string[];
+  apiMode?: AIConfig["apiMode"];
+  /** See `AIConfig.smallModelMode`, which is this setting for the default endpoint. */
+  smallModelMode?: boolean;
+}
+
+/** What organizing bookmarks with AI fills in. */
+export type BookmarkOrganizeMode = "all" | "category" | "tags";
+
+/** A group of AI features that can run on a model of its own. */
+export type AIScenario =
+  | "assistant" // Chat with the assistant
+  | "save" // Analysis of a page or a text clip while saving it, and its translation
+  | "batch" // Import with AI, and organizing many bookmarks
+  | "vision" // Analysis of image clips
+  | "tabs"; // Tab triage and tab group suggestions
+
+/** The model a scenario runs on. Without `model` it follows the endpoint's own. */
+export interface AIModelChoice {
+  endpointId: string;
+  model?: string;
+}
+
+/** What the user set up besides the default endpoint, which is in `AIConfig`. */
+export interface AIEndpointSettings {
+  endpoints: AIEndpoint[];
+  /** A scenario that is not listed runs on the default endpoint. */
+  scenarios: Partial<Record<AIScenario, AIModelChoice>>;
 }
 
 /**

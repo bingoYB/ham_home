@@ -111,8 +111,7 @@
     "modelNotFound": "模型不存在",
     "rateLimited": "请求过于频繁，请稍后再试",
     "timeout": "请求超时",
-    "bookmarkNotFound": "书签不存在或已被删除",
-    "emptyResult": "模型未返回可用的摘要、分类或标签"
+    "bookmarkNotFound": "书签不存在或已被删除"
   },
   "success": {
     "configSaved": "配置已保存",

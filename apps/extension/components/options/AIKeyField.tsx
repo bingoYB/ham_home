@@ -6,7 +6,7 @@ export interface AIKeyFieldProps {
   provider: AIProvider;
   /** The key being typed. */
   value: string;
-  /** Whether this device already holds a key for the provider. */
+  /** Whether this device already holds a key for the endpoint. */
   configured: boolean;
   onChange: (value: string) => void;
   /** Moves the typed key into the device's key store. */
@@ -15,7 +15,7 @@ export interface AIKeyFieldProps {
 }
 
 /**
- * The AI provider's API key: write-only. A saved key is never shown again,
+ * An AI endpoint's API key: write-only. A saved key is never shown again,
  * only that one is saved; it stays on this device and does not sync.
  */
 export function AIKeyField({ provider, value, configured, onChange, onSave, onClear }: AIKeyFieldProps) {
@@ -29,9 +29,10 @@ export function AIKeyField({ provider, value, configured, onChange, onSave, onCl
 
   return (
     <div className="space-y-2">
-      <Label>{t("settings:settings.ai.apiKey")}</Label>
+      <Label htmlFor="aiApiKey">{t("settings:settings.ai.apiKey")}</Label>
       <div className="flex gap-2">
         <Input
+          id="aiApiKey"
           type="password"
           autoComplete="off"
           value={value}

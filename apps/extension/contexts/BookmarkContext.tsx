@@ -234,6 +234,9 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
     loadData();
   }, []);
 
+  // The default AI endpoint also changes through the endpoint list, the assistant and browser sync.
+  useEffect(() => configStorage.watchAIConfig(setAIConfig), []);
+
   // 监听 storage 变化（使用 WXT Storage watch）
   // 当 watcherPausedRef > 0 时，跳过回调（批量导入期间暂停）
   useEffect(() => {

@@ -133,6 +133,11 @@ class ImportTaskStorage {
     return updated;
   }
 
+  /** Calls back whenever the progress changes, in whichever page the import runs. */
+  watchHtmlProgress(callback: (progress: HtmlImportTaskProgress | null) => void): () => void {
+    return htmlImportTaskProgressItem.watch(callback);
+  }
+
   async cancelHtmlTask(): Promise<void> {
     await this.updateHtmlProgress((progress) => ({
       ...progress,

@@ -101,7 +101,7 @@ class ClipAnalysisService {
       throw new ClipAnalysisError("CLIP_IMAGE_FETCH_FAILED");
     }
 
-    const preferences = await readAIPreferences();
+    const preferences = await readAIPreferences("vision");
     const attachment = await fetchClipImageForAI(imageUrl);
 
     try {
@@ -156,7 +156,7 @@ class ClipAnalysisService {
       throw new Error("选中内容为空，无法分析");
     }
 
-    const preferences = await readAIPreferences();
+    const preferences = await readAIPreferences("save");
 
     try {
       const result = await runAgentTask(

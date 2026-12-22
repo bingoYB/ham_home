@@ -1,22 +1,8 @@
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRef } from "react";
-import {
-  Button,
-  Input,
-  Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@hamhome/ui";
-import { cn } from "@hamhome/ui";
-import { Loader2, ChevronsUpDown, Check, RefreshCw } from "lucide-react";
+import { Button, cn, Input, Label, Popover, PopoverContent, PopoverTrigger } from "@hamhome/ui";
+import { ChevronsUpDown, Loader2, RefreshCw } from "lucide-react";
+import { ModelPickerList } from "./ModelPickerList";
 
 interface ModelSelectorProps {
   value: string;
@@ -24,11 +10,10 @@ interface ModelSelectorProps {
   recommendedModels: string[];
   isFetchingModels: boolean;
   modelFetchResult: { status: "success" | "error"; message: string } | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSelect: (model: string) => void;
+  /** The text being typed. */
   onChange: (model: string) => void;
-  onBlur: (model: string) => void;
+  /** A model picked from the list, or the typed text when the field loses focus. */
+  onCommit: (model: string) => void;
   onFetchModels: () => void;
   placeholder?: string;
 }
@@ -39,16 +24,31 @@ export function ModelSelector({
   recommendedModels,
   isFetchingModels,
   modelFetchResult,
-  open,
-  onOpenChange,
-  onSelect,
   onChange,
-  onBlur,
+  onCommit,
   onFetchModels,
   placeholder,
 }: ModelSelectorProps) {
   const { t } = useTranslation(["common", "settings"]);
+  const [open, setOpen] = useState(false);
   const isSelectingRef = useRef(false);
+
+  const select = (model: string) => {
+    isSelectingRef.current = true;
+    onChange(model);
+    onCommit(model);
+    setOpen(false);
+    setTimeout(() => {
+      isSelectingRef.current = false;
+    }, 200);
+  };
+
+  // Picking from the list blurs the field first: wait, so the typed text does not win over the pick.
+  const commitTyped = (model: string) => {
+    setTimeout(() => {
+      if (!isSelectingRef.current) onCommit(model);
+    }, 150);
+  };
 
   return (
     <div className="space-y-2">
@@ -56,27 +56,16 @@ export function ModelSelector({
         <Label htmlFor="model" onClick={(e) => e.preventDefault()}>
           {t("settings:settings.ai.model")}
         </Label>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onFetchModels}
-          disabled={isFetchingModels}
-        >
+        <Button type="button" variant="outline" size="sm" onClick={onFetchModels} disabled={isFetchingModels}>
           {isFetchingModels ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              {t("settings:settings.ai.fetchingModels")}
-            </>
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : (
-            <>
-              <RefreshCw className="mr-2 h-4 w-4" />
-              {t("settings:settings.ai.fetchModels")}
-            </>
+            <RefreshCw className="mr-2 h-4 w-4" />
           )}
+          {isFetchingModels ? t("settings:settings.ai.fetchingModels") : t("settings:settings.ai.fetchModels")}
         </Button>
       </div>
-      <Popover open={open} onOpenChange={onOpenChange}>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <div className="relative">
             <Input
@@ -84,100 +73,24 @@ export function ModelSelector({
               placeholder={placeholder || t("settings:settings.ai.modelPlaceholder")}
               value={value}
               onChange={(e) => onChange(e.target.value)}
-              onBlur={(e) => {
-                const val = e.target.value;
-                setTimeout(() => {
-                  if (!isSelectingRef.current) {
-                    onBlur(val);
-                  }
-                }, 150);
-              }}
+              onBlur={(e) => commitTyped(e.target.value)}
               className="pr-8"
             />
             <ChevronsUpDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 opacity-50 pointer-events-none" />
           </div>
         </PopoverTrigger>
-        <PopoverContent 
-          className="w-(--radix-popover-trigger-width) p-0" 
+        <PopoverContent
+          className="w-(--radix-popover-trigger-width) p-0"
           align="start"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
-          <Command>
-            <CommandInput placeholder={t("settings:settings.ai.searchModelsPlaceholder")} />
-            <CommandList>
-              <CommandEmpty>
-                {isFetchingModels ? (
-                  <div className="flex items-center justify-center py-6 gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t("settings:settings.ai.fetchingModels")}
-                  </div>
-                ) : (
-                  t("settings:settings.ai.modelListEmpty")
-                )}
-              </CommandEmpty>
-              {isFetchingModels && (
-                <CommandGroup>
-                  <CommandItem disabled>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    {t("settings:settings.ai.fetchingModels")}
-                  </CommandItem>
-                </CommandGroup>
-              )}
-              {remoteModels.length > 0 && (
-                <CommandGroup heading={t("settings:settings.ai.remoteModels")}>
-                  {remoteModels.map((model) => (
-                    <CommandItem
-                      key={model}
-                      value={model}
-                      onSelect={(v) => {
-                        isSelectingRef.current = true;
-                        onSelect(model);
-                        onOpenChange(false);
-                        setTimeout(() => {
-                          isSelectingRef.current = false;
-                        }, 200);
-                      }}
-                    >
-                      <Check
-                        className={cn(
-                          "mr-2 h-4 w-4",
-                          value === model ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      {model}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {remoteModels.length > 0 && recommendedModels.length > 0 && <CommandSeparator />}
-              {recommendedModels.length > 0 && (
-                <CommandGroup heading={t("settings:settings.ai.recommendedModels")}>
-                  {recommendedModels.map((model) => (
-                    <CommandItem
-                      key={model}
-                      value={model}
-                      onSelect={(v) => {
-                        isSelectingRef.current = true;
-                        onSelect(model);
-                        onOpenChange(false);
-                        setTimeout(() => {
-                          isSelectingRef.current = false;
-                        }, 200);
-                      }}
-                    >
-                      <Check
-                        className={cn(
-                          "mr-2 h-4 w-4",
-                          value === model ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      {model}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </CommandList>
-          </Command>
+          <ModelPickerList
+            remoteModels={remoteModels}
+            recommendedModels={recommendedModels}
+            selected={[value]}
+            isFetchingModels={isFetchingModels}
+            onSelect={select}
+          />
         </PopoverContent>
       </Popover>
       {modelFetchResult && (

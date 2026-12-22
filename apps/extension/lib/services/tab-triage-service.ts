@@ -53,13 +53,13 @@ async function findPrivateTabIds(tabs: readonly OpenTabInfo[]): Promise<Set<numb
 
 class TabTriageService {
   async isAvailable(): Promise<boolean> {
-    return isAIConfigured();
+    return isAIConfigured("tabs");
   }
 
   async suggest(snapshot: OpenTabsSnapshot): Promise<TabTriageResult> {
     const now = Date.now();
-    if (!(await isAIConfigured())) throw new TabTriageError("not-configured");
-    const { language } = await readAIPreferences();
+    if (!(await isAIConfigured("tabs"))) throw new TabTriageError("not-configured");
+    const { language } = await readAIPreferences("tabs");
 
     const [privateTabIds, categories, workspaces, cache] = await Promise.all([
       findPrivateTabIds(snapshot.tabs),

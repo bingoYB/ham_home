@@ -2,11 +2,27 @@
  * 配置存储模块
  * 基于 WXT Storage 存储 AI 配置和用户设置
  */
-import type { AIConfig, AIProvider, LocalSettings, CustomFilter, EmbeddingConfig } from '@/types';
-import { getDefaultBaseUrl, getDefaultModel } from '@/lib/agent/provider-config';
-
-type AIProviderConnection = Pick<AIConfig, 'baseUrl' | 'model' | 'apiMode'>;
-type AIProviderConnections = Partial<Record<AIProvider, AIProviderConnection>>;
+import type {
+  AIConfig,
+  AIEndpoint,
+  AIEndpointSettings,
+  AIModelChoice,
+  AIScenario,
+  LocalSettings,
+  CustomFilter,
+  EmbeddingConfig,
+} from '@/types';
+import {
+  assignScenario,
+  EMPTY_ENDPOINT_SETTINGS,
+  patchEndpoint,
+  promoteEndpoint,
+  putEndpoint,
+  removeEndpoint,
+  switchDefaultProvider,
+  type AIEndpointState,
+  type AIProviderConnections,
+} from '@/lib/agent/ai-endpoints';
 
 // 默认 AI 配置
 const DEFAULT_AI_CONFIG: AIConfig = {
@@ -54,6 +70,12 @@ const aiConfigItem = storage.defineItem<AIConfig>('sync:aiConfig', {
   fallback: DEFAULT_AI_CONFIG,
 });
 
+// The other endpoints, and the model each feature runs on. The default endpoint
+// is aiConfigItem itself, so versions without endpoints keep working from it.
+const aiEndpointsItem = storage.defineItem<AIEndpointSettings>('sync:aiEndpoints', {
+  fallback: EMPTY_ENDPOINT_SETTINGS,
+});
+
 // Inactive provider connections stay on this device. API keys live in the
 // agent harness vault (see lib/agent/harness/ai-settings.ts), never here.
 const aiProviderConnectionsItem = storage.defineItem<AIProviderConnections>('local:aiProviderConnections', {
@@ -77,6 +99,10 @@ function normalizeSettings(settings?: Partial<LocalSettings> | null): LocalSetti
   return { ...DEFAULT_SETTINGS, ...(settings ?? {}) };
 }
 
+function normalizeEndpointSettings(settings?: Partial<AIEndpointSettings> | null): AIEndpointSettings {
+  return { endpoints: settings?.endpoints ?? [], scenarios: settings?.scenarios ?? {} };
+}
+
 class ConfigStorage {
   private aiWriteQueue: Promise<void> = Promise.resolve();
 
@@ -93,39 +119,76 @@ class ConfigStorage {
     return aiConfigItem.getValue();
   }
 
+  /** Read and write what makes up the endpoints as one state, one change at a time. */
+  private updateAIState(change: (state: AIEndpointState) => AIEndpointState): Promise<AIEndpointState> {
+    return this.enqueueAIWrite(async () => {
+      const [config, settings, connections] = await Promise.all([
+        aiConfigItem.getValue(),
+        this.getAIEndpoints(),
+        aiProviderConnectionsItem.getValue(),
+      ]);
+      const next = change({ config, settings, connections });
+
+      // Save the old connection before replacing the active one.
+      if (next.connections !== connections) await aiProviderConnectionsItem.setValue(next.connections);
+      const configChanged = next.config !== config;
+      const settingsChanged = next.settings !== settings;
+      if (configChanged && settingsChanged) {
+        // One write, so no reader sees an endpoint both as the default and in the list, or in neither.
+        await storage.setItems([
+          { item: aiConfigItem, value: next.config },
+          { item: aiEndpointsItem, value: next.settings },
+        ]);
+      } else if (configChanged) {
+        await aiConfigItem.setValue(next.config);
+      } else if (settingsChanged) {
+        await aiEndpointsItem.setValue(next.settings);
+      }
+      return next;
+    });
+  }
+
   /**
    * 设置 AI 配置
    */
   async setAIConfig(config: Partial<AIConfig>): Promise<AIConfig> {
-    return this.enqueueAIWrite(async () => {
-      const current = await aiConfigItem.getValue();
-      const nextProvider = config.provider ?? current.provider;
-      let connection: AIProviderConnection = {};
-
-      if (nextProvider !== current.provider) {
-        const savedConnections = await aiProviderConnectionsItem.getValue();
-        const connections = {
-          ...savedConnections,
-          [current.provider]: {
-            baseUrl: current.baseUrl ?? '',
-            model: current.model ?? '',
-            apiMode: current.apiMode,
-          },
-        };
-        const saved = connections[nextProvider];
-        connection = {
-          baseUrl: saved?.baseUrl ?? getDefaultBaseUrl(nextProvider),
-          model: saved?.model ?? getDefaultModel(nextProvider),
-          apiMode: saved?.apiMode,
-        };
-        // Save the old connection before replacing the active one.
-        await aiProviderConnectionsItem.setValue(connections);
-      }
-
-      const updated = { ...current, ...connection, ...config };
-      await aiConfigItem.setValue(updated);
-      return updated;
+    const { config: updated } = await this.updateAIState((state) => {
+      const next = switchDefaultProvider(state, config.provider ?? state.config.provider);
+      return { ...next, config: { ...next.config, ...config } };
     });
+    return updated;
+  }
+
+  /** The endpoints besides the default one, and the model chosen for each feature. */
+  async getAIEndpoints(): Promise<AIEndpointSettings> {
+    return normalizeEndpointSettings(await aiEndpointsItem.getValue());
+  }
+
+  /** Add an endpoint, or replace the one with its id. */
+  async saveAIEndpoint(endpoint: AIEndpoint): Promise<void> {
+    await this.updateAIState((state) => putEndpoint(state, endpoint));
+  }
+
+  /** Change some fields of an endpoint, the default one included. Does nothing for one that is gone. */
+  async updateAIEndpoint(id: string, patch: Partial<Omit<AIEndpoint, "id" | "provider">>): Promise<void> {
+    await this.updateAIState((state) => patchEndpoint(state, id, patch));
+  }
+
+  /** Delete an endpoint other than the default one. Its key is the harness's to delete. */
+  async deleteAIEndpoint(id: string): Promise<void> {
+    await this.updateAIState((state) => removeEndpoint(state, id));
+  }
+
+  async setDefaultAIEndpoint(id: string): Promise<void> {
+    await this.updateAIState((state) => promoteEndpoint(state, id));
+  }
+
+  /** Choose the model a feature runs on; null returns it to the default endpoint. */
+  async setAIScenario(scenario: AIScenario, choice: AIModelChoice | null): Promise<void> {
+    await this.updateAIState((state) => ({
+      ...state,
+      settings: assignScenario(state.settings, scenario, choice),
+    }));
   }
 
   /**
@@ -158,6 +221,7 @@ class ConfigStorage {
   async resetAIConfig(): Promise<AIConfig> {
     return this.enqueueAIWrite(async () => {
       await aiProviderConnectionsItem.setValue({});
+      await aiEndpointsItem.setValue(EMPTY_ENDPOINT_SETTINGS);
       await aiConfigItem.setValue(DEFAULT_AI_CONFIG);
       return DEFAULT_AI_CONFIG;
     });
@@ -256,6 +320,13 @@ class ConfigStorage {
   watchAIConfig(callback: (config: AIConfig) => void): () => void {
     return aiConfigItem.watch((newValue: AIConfig | null) => {
       callback(newValue ?? DEFAULT_AI_CONFIG);
+    });
+  }
+
+  /** Follow the endpoints besides the default one, and the model chosen for each feature. */
+  watchAIEndpoints(callback: (settings: AIEndpointSettings) => void): () => void {
+    return aiEndpointsItem.watch((newValue: AIEndpointSettings | null) => {
+      callback(normalizeEndpointSettings(newValue));
     });
   }
 

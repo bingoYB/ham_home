@@ -1,6 +1,7 @@
+import { isValidUrl } from "@hamhome/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderInfo, ProviderProfile } from "@pi-web-harness/protocol";
-import type { AIConfig } from "@/types";
+import type { AIConfig, AIEndpointSettings } from "@/types";
 
 type Watcher = (next: unknown, previous: unknown) => void;
 const state = vi.hoisted(() => ({
@@ -30,6 +31,11 @@ vi.stubGlobal("storage", {
   },
   setItem: write,
   removeItem: (key: string) => write(key, null),
+  defineItem: (key: string, { fallback }: { fallback: unknown }) => ({
+    key,
+    getValue: async () => clone(state.items.get(key) ?? fallback),
+    setValue: (value: unknown) => write(key, value),
+  }),
   watch: (key: string, watcher: Watcher) => {
     const watchers = state.watchers.get(key) ?? new Set();
     watchers.add(watcher);
@@ -38,7 +44,15 @@ vi.stubGlobal("storage", {
   },
 });
 
-const { applyAIConfig, createAIStatusRefresher, migrateAISettings, readAIStatus } = await import("../ai-settings");
+const { applyAISettings, createAIStatusRefresher, migrateAISettings, readAIStatus } = await import("../ai-settings");
+
+const features = { enableTranslation: false, enableSmartCategory: true, enableTagSuggestion: true };
+
+/** Puts AI settings into extension storage, as the settings page or a sync does. */
+function store(config: AIConfig, settings?: AIEndpointSettings) {
+  state.items.set("sync:aiConfig", config);
+  if (settings) state.items.set("sync:aiEndpoints", settings);
+}
 
 /** The provider and model commands of a harness client, kept in memory. */
 function createClient(options: { failCredential?: boolean } = {}) {
@@ -54,6 +68,7 @@ function createClient(options: { failCredential?: boolean } = {}) {
         })),
       ),
       put: vi.fn(async (profile: ProviderProfile) => {
+        if (profile.baseUrl && !isValidUrl(profile.baseUrl)) throw new Error("INVALID_PROVIDER");
         const info = { ...profile, credential: { configured: keys.has(profile.id) } };
         providers.set(profile.id, info);
         return info;
@@ -62,7 +77,10 @@ function createClient(options: { failCredential?: boolean } = {}) {
         if (options.failCredential) throw new Error("VAULT_LOCKED");
         keys.set(id, key);
       }),
-      delete: vi.fn(),
+      delete: vi.fn(async (id: string) => {
+        providers.delete(id);
+        keys.delete(id);
+      }),
       clearCredential: vi.fn(),
       test: vi.fn(),
     },
@@ -147,50 +165,103 @@ describe("migrateAISettings", () => {
   });
 });
 
-describe("applyAIConfig and readAIStatus", () => {
+describe("applyAISettings and readAIStatus", () => {
+  const deepseek: AIConfig = { ...features, provider: "deepseek", baseUrl: "", model: "deepseek-chat" };
+  const local = {
+    id: "ollama-k3f9ab",
+    name: "Home server",
+    provider: "ollama" as const,
+    baseUrl: "http://localhost:11434/v1",
+    model: "qwen3:4b",
+    models: ["qwen3:0.6b"],
+  };
+
   beforeEach(() => {
     state.items.clear();
     state.afterRead.clear();
   });
 
   it("follows a config synced from another device, without a key", async () => {
+    store(deepseek);
     const { client } = createClient();
 
-    await applyAIConfig(client, {
-      provider: "deepseek",
-      baseUrl: "",
-      model: "deepseek-chat",
-      enableTranslation: false,
-      enableSmartCategory: true,
-      enableTagSuggestion: true,
-    });
+    await applyAISettings(client);
 
     expect(client.providers.put).toHaveBeenCalledWith(expect.objectContaining({ id: "deepseek" }));
     expect(client.models.setDefault).toHaveBeenCalledWith({ providerId: "deepseek", modelId: "deepseek-chat" });
     await expect(readAIStatus(client)).resolves.toEqual({
       configured: false,
       providerId: "deepseek",
+      name: "DeepSeek",
       modelId: "deepseek-chat",
       endpoint: "https://api.deepseek.com/v1",
     });
   });
 
-  it("does not write the profile again when nothing changed", async () => {
+  it("does not write the profiles again when nothing changed", async () => {
+    store({ ...features, provider: "ollama", baseUrl: "http://localhost:11434/v1", model: "llama3.2" });
     const { client } = createClient();
-    const config = {
-      provider: "ollama" as const,
-      baseUrl: "http://localhost:11434/v1",
-      model: "llama3.2",
-      enableTranslation: false,
-      enableSmartCategory: true,
-      enableTagSuggestion: true,
-    };
-    await applyAIConfig(client, config);
-    await applyAIConfig(client, config);
+    await applyAISettings(client);
+    await applyAISettings(client);
 
     expect(client.providers.put).toHaveBeenCalledTimes(1);
     expect(client.models.setDefault).toHaveBeenCalledTimes(1);
     await expect(readAIStatus(client)).resolves.toMatchObject({ configured: true });
+  });
+
+  it("gives every endpoint a profile and the assistant's model to the chat", async () => {
+    store(deepseek, {
+      endpoints: [local],
+      scenarios: { assistant: { endpointId: local.id, model: "qwen3:0.6b" }, batch: { endpointId: "deepseek" } },
+    });
+    const { client, providers } = createClient();
+
+    await applyAISettings(client);
+
+    expect([...providers.keys()]).toEqual(["deepseek", local.id]);
+    expect(providers.get(local.id)).toMatchObject({
+      name: "Home server",
+      models: [{ id: "qwen3:4b" }, { id: "qwen3:0.6b" }],
+    });
+    expect(client.models.setDefault).toHaveBeenCalledWith({ providerId: local.id, modelId: "qwen3:0.6b" });
+    await expect(readAIStatus(client)).resolves.toMatchObject({
+      configured: false,
+      providerId: "deepseek",
+      scenarios: {
+        assistant: { configured: true, providerId: local.id, name: "Home server", modelId: "qwen3:0.6b" },
+        batch: { configured: false, providerId: "deepseek", modelId: "deepseek-chat" },
+      },
+    });
+  });
+
+  it("deletes the profile and key of an endpoint that was deleted, and only of such", async () => {
+    store(deepseek, { endpoints: [local], scenarios: {} });
+    const { client, providers, keys } = createClient();
+    // A connection remembered for later, which the settings do not list.
+    await client.providers.put({ id: "openai", name: "OpenAI", kind: "openai-compatible", models: [] });
+    await applyAISettings(client);
+    await client.providers.setCredential(local.id, "sk-local");
+
+    store(deepseek, { endpoints: [], scenarios: {} });
+    await applyAISettings(client);
+
+    expect([...providers.keys()].sort()).toEqual(["deepseek", "openai"]);
+    expect(keys.has(local.id)).toBe(false);
+  });
+
+  it("does not let one endpoint with a bad address hold up the others", async () => {
+    store(deepseek, {
+      endpoints: [{ ...local, baseUrl: "not a url" }, { id: "groq-aaaaaa", provider: "groq" }],
+      scenarios: { assistant: { endpointId: local.id } },
+    });
+    const { client, providers } = createClient();
+
+    await applyAISettings(client);
+
+    expect([...providers.keys()]).toEqual(["deepseek", "groq-aaaaaa"]);
+    // The chat has no model rather than one the user did not choose for it.
+    await expect(client.models.getDefault()).resolves.toBeNull();
+    await expect(readAIStatus(client)).resolves.toMatchObject({ scenarios: { assistant: { configured: false } } });
   });
 
   it("moves a key that reaches synced storage later into the vault", async () => {
@@ -198,7 +269,7 @@ describe("applyAIConfig and readAIStatus", () => {
     state.items.set("sync:aiConfig", { provider: "openai", apiKey: " sk-late ", model: "gpt-4o" });
     const { client, keys } = createClient();
 
-    await applyAIConfig(client);
+    await applyAISettings(client);
 
     expect(keys.get("openai")).toBe("sk-late");
     expect(state.items.get("sync:aiConfig")).not.toHaveProperty("apiKey");
@@ -213,7 +284,7 @@ describe("applyAIConfig and readAIStatus", () => {
     state.afterRead.set("sync:aiConfig", newer);
     const { client, keys } = createClient();
 
-    await applyAIConfig(client, legacy as AIConfig);
+    await applyAISettings(client, legacy as AIConfig);
 
     expect(keys.get("openai")).toBe("sk-late");
     expect(state.items.get("sync:aiConfig")).toEqual(newer);
@@ -223,39 +294,42 @@ describe("applyAIConfig and readAIStatus", () => {
     state.items.set("sync:aiConfig", { provider: "openai", apiKey: "", model: "gpt-4o" });
     const { client } = createClient();
 
-    await applyAIConfig(client);
+    await applyAISettings(client);
 
     expect(client.providers.setCredential).not.toHaveBeenCalled();
     expect(state.items.get("sync:aiConfig")).not.toHaveProperty("apiKey");
   });
 
-  it("skips a config the user never saved", async () => {
+  it("skips settings the user never saved", async () => {
     const { client } = createClient();
-    await applyAIConfig(client);
-    expect(client.providers.list).not.toHaveBeenCalled();
+    await applyAISettings(client);
+    expect(client.providers.put).not.toHaveBeenCalled();
+    expect(client.models.setDefault).not.toHaveBeenCalled();
     await expect(readAIStatus(client)).resolves.toEqual({ configured: false });
   });
 });
 
 describe("createAIStatusRefresher", () => {
+  beforeEach(() => state.items.clear());
+
   it("writes the newest status last when refreshes overlap", async () => {
+    store({ ...features, provider: "openai", baseUrl: "", model: "gpt-4o" });
     const { client } = createClient();
-    await client.models.setDefault({ providerId: "openai", modelId: "gpt-4o" });
-    // The first read is held until the default model has changed again.
+    // The first read is held until the model has changed again.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const read = client.models.getDefault.getMockImplementation()!;
+    const read = client.providers.list.getMockImplementation()!;
     let calls = 0;
     let reading = 0;
     let overlapped = false;
-    client.models.getDefault.mockImplementation(async () => {
+    client.providers.list.mockImplementation(async () => {
       const call = ++calls;
       overlapped ||= reading > 0;
       reading += 1;
-      const model = await read();
+      const providers = await read();
       if (call === 1) await held;
       reading -= 1;
-      return model;
+      return providers;
     });
     const written: string[] = [];
     const refresh = createAIStatusRefresher(client, async (status) => {
@@ -263,19 +337,21 @@ describe("createAIStatusRefresher", () => {
     });
 
     const first = refresh();
-    await client.models.setDefault({ providerId: "openai", modelId: "gpt-4.1" });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    store({ ...features, provider: "openai", baseUrl: "", model: "gpt-4.1" });
     const second = refresh();
     release();
     await Promise.all([first, second]);
 
     expect(overlapped).toBe(false);
     expect(written.at(-1)).toBe("gpt-4.1");
-    expect(client.models.getDefault).toHaveBeenCalledTimes(2);
+    expect(client.providers.list).toHaveBeenCalledTimes(2);
   });
 
   it("reads again after a failed read", async () => {
+    store({ ...features, provider: "openai", baseUrl: "", model: "gpt-4o" });
     const { client } = createClient();
-    client.models.getDefault.mockRejectedValueOnce(new Error("HOST_GONE"));
+    client.providers.list.mockRejectedValueOnce(new Error("HOST_GONE"));
     const written: boolean[] = [];
     const refresh = createAIStatusRefresher(client, async (status) => {
       written.push(status.configured);

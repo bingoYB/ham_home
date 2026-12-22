@@ -122,7 +122,7 @@ class TabTriageAgentService {
   async suggest(
     input: Omit<TriageCommandInput, "language">,
   ): Promise<{ items: RawTriageItem[]; language: Language }> {
-    const { language } = await readAIPreferences();
+    const { language } = await readAIPreferences("tabs");
     try {
       const output = await runAgentTask(suggestTabTriageTask, { ...input, language });
       return { items: triageOutputParser.parse(output).items, language };

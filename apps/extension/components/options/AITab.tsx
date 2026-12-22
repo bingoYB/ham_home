@@ -1,43 +1,19 @@
 import { useTranslation } from "react-i18next";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  Switch,
-} from "@hamhome/ui";
-import { ProviderSelect } from "./ProviderSelect";
-import { ModelSelector } from "./ModelSelector";
-import { AIConnectionTest } from "./AIConnectionTest";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { PresetTags } from "./PresetTags";
-import { AIKeyField } from "./AIKeyField";
+import { Label, Switch } from "@hamhome/ui";
+import type { UseAIConfigReturn } from "@/hooks/useAIConfig";
+import type { UseAIEndpointsReturn } from "@/hooks/useAIEndpoints";
+import { AIEndpointsCard } from "./AIEndpointsCard";
+import { AIPreferencesCard } from "./AIPreferencesCard";
+import { AIScenarioCard } from "./AIScenarioCard";
 import { EmbeddingConfigCard } from "./EmbeddingConfig";
-import type { AIConfig, AIProvider, EmbeddingConfig } from "@/types";
+import type { EmbeddingConfig } from "@/types";
 import type { VectorStoreStats } from "@/lib/storage/vector-store";
 import type { QueueProgress } from "@/lib/embedding/embedding-queue";
-import { getDefaultBaseUrl } from "@/lib/agent/provider-config";
 
 interface AITabProps {
-  aiConfig: AIConfig;
+  aiSettings: UseAIConfigReturn;
+  aiEndpoints: UseAIEndpointsReturn;
   embeddingConfig: EmbeddingConfig;
-  localApiKey: string;
-  apiKeyConfigured: boolean;
-  localBaseUrl: string;
-  localModel: string;
-  modelSelectorOpen: boolean;
-  isFetchingModels: boolean;
-  remoteModels: string[];
-  modelFetchResult: { status: "success" | "error"; message: string } | null;
-  isTesting: boolean;
-  testResult: { status: "success" | "error" | "warning"; message: string } | null;
-  isAdvancedOpen: boolean;
-  newTag: string;
-  recommendedModels: string[];
-  isSwitchingProvider: boolean;
   vectorStats: VectorStoreStats | null;
   isLoadingStats: boolean;
   isRebuilding: boolean;
@@ -50,28 +26,12 @@ interface AITabProps {
   localEmbeddingModel: string;
   isEmbeddingTesting: boolean;
   embeddingTestResult: { status: "success" | "error"; message: string } | null;
-  setLocalApiKey: (val: string) => void;
-  setLocalBaseUrl: (val: string) => void;
-  setLocalModel: (val: string) => void;
-  setModelSelectorOpen: (val: boolean) => void;
-  setIsAdvancedOpen: (val: boolean) => void;
-  setNewTag: (val: string) => void;
   setShowFullRebuildDialog: (val: boolean) => void;
   setShowClearVectorsDialog: (val: boolean) => void;
   setLocalEmbeddingApiKey: (val: string) => void;
   setLocalEmbeddingBaseUrl: (val: string) => void;
   setLocalEmbeddingModel: (val: string) => void;
-  updateAIConfig: (updates: Partial<AIConfig>) => void;
-  onProviderChange: (provider: AIProvider) => void;
-  onSaveApiKey: () => void;
-  onClearApiKey: () => void;
-  onSaveModel: (provider: AIProvider, model: string) => void;
   updateEmbeddingConfig: (updates: Partial<EmbeddingConfig>) => void;
-  onTestConnection: () => void;
-  onFetchModels: () => void;
-  onAddTag: () => void;
-  onRemoveTag: (index: number) => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onTestEmbeddingConnection: () => void;
   onIncrementalRebuild: () => void;
   onFullRebuild: () => void;
@@ -80,22 +40,9 @@ interface AITabProps {
 }
 
 export function AITab({
-  aiConfig,
+  aiSettings,
+  aiEndpoints,
   embeddingConfig,
-  localApiKey,
-  apiKeyConfigured,
-  localBaseUrl,
-  localModel,
-  modelSelectorOpen,
-  isFetchingModels,
-  remoteModels,
-  modelFetchResult,
-  isTesting,
-  testResult,
-  isAdvancedOpen,
-  newTag,
-  recommendedModels,
-  isSwitchingProvider,
   vectorStats,
   isLoadingStats,
   isRebuilding,
@@ -108,28 +55,12 @@ export function AITab({
   localEmbeddingModel,
   isEmbeddingTesting,
   embeddingTestResult,
-  setLocalApiKey,
-  setLocalBaseUrl,
-  setLocalModel,
-  setModelSelectorOpen,
-  setIsAdvancedOpen,
-  setNewTag,
   setShowFullRebuildDialog,
   setShowClearVectorsDialog,
   setLocalEmbeddingApiKey,
   setLocalEmbeddingBaseUrl,
   setLocalEmbeddingModel,
-  updateAIConfig,
-  onProviderChange,
-  onSaveApiKey,
-  onClearApiKey,
-  onSaveModel,
   updateEmbeddingConfig,
-  onTestConnection,
-  onFetchModels,
-  onAddTag,
-  onRemoveTag,
-  onKeyDown,
   onTestEmbeddingConnection,
   onIncrementalRebuild,
   onFullRebuild,
@@ -140,82 +71,15 @@ export function AITab({
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings:settings.ai.title")}</CardTitle>
-          <CardDescription>{t("settings:settings.ai.description")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <fieldset disabled={isSwitchingProvider} className="min-w-0 space-y-6">
-            <ProviderSelect
-              value={aiConfig.provider}
-              onChange={onProviderChange}
-              disabled={isSwitchingProvider}
-            />
+      <AIEndpointsCard {...aiEndpoints} />
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <AIKeyField
-                provider={aiConfig.provider}
-                value={localApiKey}
-                configured={apiKeyConfigured}
-                onChange={setLocalApiKey}
-                onSave={onSaveApiKey}
-                onClear={onClearApiKey}
-              />
-              <div className="space-y-2">
-                <Label>{t("settings:settings.ai.baseUrl")}</Label>
-                <Input
-                  type="url"
-                  value={localBaseUrl}
-                  onChange={(e) => setLocalBaseUrl(e.target.value)}
-                  onBlur={(e) => updateAIConfig({ baseUrl: e.target.value })}
-                  placeholder={getDefaultBaseUrl(aiConfig.provider) || "https://api.openai.com/v1"}
-                />
-              </div>
-            </div>
+      <AIScenarioCard
+        items={aiEndpoints.items}
+        scenarios={aiEndpoints.scenarios}
+        onChange={(scenario, choice) => void aiEndpoints.setScenarioModel(scenario, choice)}
+      />
 
-            <ModelSelector
-              value={localModel}
-              remoteModels={remoteModels}
-              recommendedModels={recommendedModels}
-              isFetchingModels={isFetchingModels}
-              modelFetchResult={modelFetchResult}
-              open={modelSelectorOpen}
-              onOpenChange={setModelSelectorOpen}
-              onSelect={(model) => {
-                setLocalModel(model);
-                onSaveModel(aiConfig.provider, model);
-              }}
-              onChange={setLocalModel}
-              onBlur={(model) => onSaveModel(aiConfig.provider, model)}
-              onFetchModels={onFetchModels}
-            />
-
-            <AIConnectionTest
-              isTesting={isTesting}
-              testResult={testResult}
-              onTest={onTestConnection}
-              disabled={!apiKeyConfigured && !localApiKey.trim() && aiConfig.provider !== "ollama"}
-            />
-
-            <AdvancedSettings
-              aiConfig={aiConfig}
-              isOpen={isAdvancedOpen}
-              onOpenChange={setIsAdvancedOpen}
-              onUpdate={updateAIConfig}
-            />
-
-            <PresetTags
-              tags={aiConfig.presetTags || []}
-              newTag={newTag}
-              onNewTagChange={setNewTag}
-              onAdd={onAddTag}
-              onRemove={onRemoveTag}
-              onKeyDown={onKeyDown}
-            />
-          </fieldset>
-        </CardContent>
-      </Card>
+      <AIPreferencesCard settings={aiSettings} />
 
       <div className="flex items-center justify-between">
         <Label className="text-base font-semibold">{t("settings:settings.ai.embedding.enabled")}</Label>

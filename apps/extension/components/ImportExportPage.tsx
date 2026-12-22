@@ -42,22 +42,21 @@ import { tabGroupRulesStorage } from "@/lib/storage/tab-group-rules-storage";
 import { importTaskStorage } from "@/lib/storage/import-task-storage";
 import { getBackgroundService } from "@/lib/services";
 import { importLifecycleData } from "@/lib/services/read-later-import-service";
-import { bookmarkAnalysisService } from "@/lib/agent";
+import { prepareImport, type PreparedBookmark } from "@/lib/services/import-preparation-service";
 import { ImportFailuresDialog } from "@/components/import-export/ImportFailuresDialog";
+import { useExclusiveTask } from "@/hooks/useExclusiveTask";
 import { useImportReport } from "@/hooks/useImportReport";
+import { useStoredImport } from "@/hooks/useStoredImport";
 import {
   canAnalyzeImportedBookmark,
-  getBookmarkImportFailure,
   getImportErrorMessage,
   getImportedBookmarkTitle,
 } from "@/utils/bookmark-import.utils";
-import type { ImportFailure } from "@/types/bookmark-import";
 import {
   useChromeBookmarks,
   ChromeBookmarkError,
 } from "@/hooks/useChromeBookmarks";
 import type {
-  LocalCategory,
   TabGroupRule,
   Workspace,
   WorkspaceCategory,
@@ -67,8 +66,6 @@ import type {
   HtmlImportTask,
   ImportTaskOptions,
 } from "@/lib/storage/import-task-storage";
-
-const MAX_IMPORT_CONCURRENCY = 5;
 
 export function ImportExportPage() {
   const { t } = useTranslation(["common", "settings"]);
@@ -82,9 +79,6 @@ export function ImportExportPage() {
     resumeWatchers,
   } = useBookmarks();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // 取消导入的信号 flag，由 handleCancelImport 置为 true
-  const cancelledRef = useRef(false);
-  const importAbortControllerRef = useRef<AbortController | null>(null);
   const {
     getBookmarks: getChromeBookmarks,
     loading: loadingBrowserBookmarks,
@@ -99,10 +93,11 @@ export function ImportExportPage() {
   const [preserveFolders, setPreserveFolders] = useState(true);
   const [enableAIAnalysis, setEnableAIAnalysis] = useState(false);
   const [fetchPageContent, setFetchPageContent] = useState(false);
-  const [importProgress, setImportProgress] = useState<{
-    current: number;
-    total: number;
-  } | null>(null);
+  const { task: storedImport, isRunning: isStoredImportRunning, getLastTask } = useStoredImport();
+  const isImporting = importing || isStoredImportRunning;
+  const importProgress = isStoredImportRunning && storedImport && storedImport.payload.total > 0
+    ? { current: storedImport.progress.currentIndex, total: storedImport.payload.total }
+    : null;
   const [importResult, setImportResult] = useState<{
     success: boolean;
     message: string;
@@ -210,84 +205,80 @@ export function ImportExportPage() {
     await exportData("html");
   };
 
-  // 取消正在进行的 HTML 导入任务
-  const handleCancelImport = async () => {
-    cancelledRef.current = true;
-    importAbortControllerRef.current?.abort();
-    await importTaskStorage.cancelHtmlTask();
-  };
+  // 取消正在进行的 HTML 导入任务，不论它在哪个页面运行
+  const handleCancelImport = () => importTaskStorage.cancelHtmlTask();
 
   // 触发文件选择
   const triggerFileInput = () => {
     fileInputRef.current?.click();
   };
 
-  // 页面刷新后自动恢复未完成的 HTML 导入任务
+  // 同步 UI 选项到正在进行的导入，避免续跑时选项漂移
+  const runningImport = isStoredImportRunning ? storedImport?.payload : undefined;
   useEffect(() => {
-    const resumePendingTask = async () => {
-      const task = await importTaskStorage.getHtmlTask();
-      if (!task) {
-        return;
-      }
+    if (!runningImport) return;
+    setPreserveFolders(runningImport.options.preserveFolders);
+    setEnableAIAnalysis(runningImport.options.enableAIAnalysis);
+    setFetchPageContent(runningImport.options.fetchPageContent);
+  }, [runningImport]);
 
-      if (task.progress.status === "failed") {
-        resetFailures(task.progress.failures);
-        setImportResult({
-          success: false,
-          message: t("settings.importExport.importFailed", { ns: "settings" }),
-          details: task.progress.error,
-        });
-        return;
-      }
-      if (task.progress.status === "cancelled") {
-        await importTaskStorage.clearHtmlTask();
-        return;
-      }
+  // 页面刷新后自动恢复未完成的 HTML 导入任务；它仍在别处运行时，先等它结束
+  const { runAlone } = useExclusiveTask("html-import", async () => {
+    const task = await importTaskStorage.getHtmlTask();
+    if (!task) {
+      // 等待期间，别处已经导入完或取消了
+      const finished = getLastTask();
+      if (!finished) return;
+      resetFailures(finished.progress.failures);
+      showImportSummary(finished);
+      return;
+    }
 
-      if (task.progress.status !== "running") {
-        return;
-      }
+    if (task.progress.status === "failed") {
+      resetFailures(task.progress.failures);
+      setImportResult({
+        success: false,
+        message: t("settings.importExport.importFailed", { ns: "settings" }),
+        details: task.progress.error,
+      });
+      return;
+    }
+    if (task.progress.status === "cancelled") {
+      await importTaskStorage.clearHtmlTask();
+      return;
+    }
 
-      // 同步 UI 选项到任务快照，避免续跑时选项漂移
-      setPreserveFolders(task.payload.options.preserveFolders);
-      setEnableAIAnalysis(task.payload.options.enableAIAnalysis);
-      setFetchPageContent(task.payload.options.fetchPageContent);
+    setImporting(true);
+    setImportResult(null);
 
-      setImporting(true);
-      setImportResult(null);
+    // 暂停 watcher，避免每条写入都触发全量刷新
+    pauseWatchers();
 
-      // 暂停 watcher，避免每条写入都触发全量刷新
-      pauseWatchers();
+    try {
+      await runHtmlImportTask(task);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : t("settings.importExport.errors.unknown", { ns: "settings" });
 
-      try {
-        await runHtmlImportTask(task);
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error
-            ? error.message
-            : t("settings.importExport.errors.unknown", { ns: "settings" });
-
-        await importTaskStorage.markHtmlTaskFailed(errorMessage, getFailures());
-        setImportResult({
-          success: false,
-          message: t("settings.importExport.importFailed", { ns: "settings" }),
-          details: errorMessage,
-          aiError: task.progress.aiError
-            ? { message: task.progress.aiError }
-            : undefined,
-        });
-      } finally {
-        importAbortControllerRef.current = null;
-        // 恢复 watcher 并统一刷新一次
-        resumeWatchers();
-        await refreshBookmarks();
-        await refreshCategories();
-        setImporting(false);
-      }
-    };
-
-    void resumePendingTask();
-  }, []);
+      await importTaskStorage.markHtmlTaskFailed(errorMessage, getFailures());
+      setImportResult({
+        success: false,
+        message: t("settings.importExport.importFailed", { ns: "settings" }),
+        details: errorMessage,
+        aiError: task.progress.aiError
+          ? { message: task.progress.aiError }
+          : undefined,
+      });
+    } finally {
+      // 恢复 watcher 并统一刷新一次
+      resumeWatchers();
+      await refreshBookmarks();
+      await refreshCategories();
+      setImporting(false);
+    }
+  });
 
   // 处理文件导入
   const handleFileImport = async (
@@ -296,7 +287,6 @@ export function ImportExportPage() {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    cancelledRef.current = false;
     resetFailures();
     setImporting(true);
     setImportResult(null);
@@ -305,20 +295,22 @@ export function ImportExportPage() {
     pauseWatchers();
 
     try {
-      await importTaskStorage.clearHtmlTask();
-      const content = await file.text();
+      await runAlone(async () => {
+        await importTaskStorage.clearHtmlTask();
+        const content = await file.text();
 
-      if (file.name.endsWith(".json")) {
-        await importFromJSON(content);
-      } else if (file.name.endsWith(".html") || file.name.endsWith(".htm")) {
-        await importFromHTML(content, "file");
-      } else {
-        throw new Error(
-          t("settings.importExport.errors.unsupportedFormat", {
-            ns: "settings",
-          }),
-        );
-      }
+        if (file.name.endsWith(".json")) {
+          await importFromJSON(content);
+        } else if (file.name.endsWith(".html") || file.name.endsWith(".htm")) {
+          await importFromHTML(content, "file");
+        } else {
+          throw new Error(
+            t("settings.importExport.errors.unsupportedFormat", {
+              ns: "settings",
+            }),
+          );
+        }
+      });
     } catch (error) {
       setImportResult({
         success: false,
@@ -326,7 +318,6 @@ export function ImportExportPage() {
         details: resolveBookmarkError(error),
       });
     } finally {
-      importAbortControllerRef.current = null;
       // 恢复 watcher 并统一刷新一次
       resumeWatchers();
       await refreshBookmarks();
@@ -341,7 +332,6 @@ export function ImportExportPage() {
 
   // 从浏览器导入
   const handleBrowserImport = async () => {
-    cancelledRef.current = false;
     resetFailures();
     setImporting(true);
     setImportResult(null);
@@ -350,11 +340,13 @@ export function ImportExportPage() {
     pauseWatchers();
 
     try {
-      await importTaskStorage.clearHtmlTask();
-      const { html } = await getChromeBookmarks();
+      await runAlone(async () => {
+        await importTaskStorage.clearHtmlTask();
+        const { html } = await getChromeBookmarks();
 
-      // 使用现有的 HTML 导入逻辑
-      await importFromHTML(html, "browser");
+        // 使用现有的 HTML 导入逻辑
+        await importFromHTML(html, "browser");
+      });
     } catch (error) {
       setImportResult({
         success: false,
@@ -365,13 +357,20 @@ export function ImportExportPage() {
             : t("settings.importExport.errors.unknown", { ns: "settings" }),
       });
     } finally {
-      importAbortControllerRef.current = null;
       // 恢复 watcher 并统一刷新一次
       resumeWatchers();
       await refreshBookmarks();
       await refreshCategories();
       setImporting(false);
     }
+  };
+
+  // 语义搜索的向量由 background 补算，书签写入后导入就算完成，不用等它
+  const queueEmbeddings = (bookmarkIds: string[]) => {
+    if (bookmarkIds.length === 0) return;
+    getBackgroundService().queueBookmarksEmbedding(bookmarkIds).catch((error: unknown) => {
+      console.warn("[ImportExport] Failed to queue embeddings:", error);
+    });
   };
 
   // 从 JSON 导入
@@ -622,15 +621,7 @@ export function ImportExportPage() {
       );
     }
 
-    // 批量添加 embedding 任务（在 background 中执行）
-    if (importedBookmarkIds.length > 0) {
-      try {
-        const bgService = getBackgroundService();
-        await bgService.queueBookmarksEmbedding(importedBookmarkIds);
-      } catch (e) {
-        console.warn("[ImportExport] Failed to queue embeddings:", e);
-      }
-    }
+    queueEmbeddings(importedBookmarkIds);
 
     // 构建结果详情
     let details = t("settings.importExport.importDetails", {
@@ -669,46 +660,6 @@ export function ImportExportPage() {
       message: t("settings.importExport.importSuccess", { ns: "settings" }),
       details,
     });
-  };
-
-  // AI 分析书签
-  const analyzeBookmarkWithAI = async (
-    url: string,
-    title: string,
-    currentCategories: LocalCategory[],
-    existingTags: string[] = [],
-    shouldFetchPageContent = false,
-    signal?: AbortSignal,
-  ): Promise<{
-    description: string;
-    categoryId: string | null;
-    tags: string[];
-    newCategories: LocalCategory[];
-  }> => {
-    const aiStart = performance.now();
-    try {
-      const result = await bookmarkAnalysisService.analyzeBookmarkForLibrary({
-        url,
-        title,
-        currentCategories,
-        existingTags,
-        shouldFetchPageContent,
-        signal,
-      });
-
-      console.log(
-        `[ImportExport][Perf] analyzeBookmarkWithAI total(${url}): ${(performance.now() - aiStart).toFixed(1)}ms`,
-      );
-      return result;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      console.error("[ImportExport] AI analysis failed:", err);
-      console.log(
-        `[ImportExport][Perf] analyzeBookmarkWithAI FAILED(${url}): ${(performance.now() - aiStart).toFixed(1)}ms`,
-      );
-      // 重新抛出，让 runHtmlImportTask 捕获
-      throw err;
-    }
   };
 
   // 安全获取 hostname
@@ -766,6 +717,20 @@ export function ImportExportPage() {
     }
 
     return details;
+  };
+
+  /** Shows how an HTML import ended, whichever page it ran in. */
+  const showImportSummary = ({ payload, progress }: HtmlImportTask) => {
+    const cancelled = progress.status === "cancelled";
+    setImportResult({
+      success: !cancelled,
+      cancelled,
+      message: cancelled
+        ? t("settings.importExport.import.importCancelled", { ns: "settings" })
+        : t("settings.importExport.importSuccess", { ns: "settings" }),
+      details: buildHTMLImportDetails(progress, payload.options),
+      aiError: progress.aiError && !cancelled ? { message: progress.aiError } : undefined,
+    });
   };
 
   const collectHTMLBookmarks = async (
@@ -863,9 +828,6 @@ export function ImportExportPage() {
 
   const runHtmlImportTask = async (task: HtmlImportTask) => {
     resetFailures(task.progress.failures);
-    const abortController = new AbortController();
-    importAbortControllerRef.current = abortController;
-    if (cancelledRef.current) abortController.abort();
     const taskStart = performance.now();
     console.log(
       `[ImportExport][Perf] === Import task started === total: ${task.payload.total}, options:`,
@@ -873,7 +835,6 @@ export function ImportExportPage() {
     );
 
     const options = task.payload.options;
-    const total = task.payload.total;
 
     let currentIndex = task.progress.currentIndex;
     let imported = task.progress.imported;
@@ -885,45 +846,21 @@ export function ImportExportPage() {
     const importedBookmarkIds = [...task.progress.importedBookmarkIds];
     let firstAiError: string | null = task.progress.aiError || null;
 
-    let tInit = performance.now();
-    let allCategories = await bookmarkStorage.getCategories();
-    console.log(
-      `[ImportExport][Perf] getCategories: ${(performance.now() - tInit).toFixed(1)}ms, count=${allCategories.length}`,
-    );
-
-    tInit = performance.now();
-    let existingTags = await bookmarkStorage.getAllTags();
-    console.log(
-      `[ImportExport][Perf] getAllTags: ${(performance.now() - tInit).toFixed(1)}ms, count=${existingTags.length}`,
-    );
-
-    // 预加载已有 normalized URL 集合，避免每条书签都调用 getBookmarkByUrl 读取全量数据
-    tInit = performance.now();
-    const existingNormalizedUrls = await bookmarkStorage.getExistingUrls();
-    console.log(
-      `[ImportExport][Perf] getExistingUrls: ${(performance.now() - tInit).toFixed(1)}ms, count=${existingNormalizedUrls.size}`,
-    );
-
-    if (total > 0) {
-      setImportProgress({ current: currentIndex, total });
-    } else {
-      setImportProgress(null);
-    }
+    const getCounts = () => ({
+      currentIndex,
+      imported,
+      skipped,
+      duplicateSkipped,
+      categoriesCreated,
+      aiProcessed,
+      importedBookmarkIds: [...importedBookmarkIds],
+      aiError: firstAiError || undefined,
+      failures: getFailures(),
+    });
 
     const persistProgress = async () => {
       try {
-        await importTaskStorage.updateHtmlProgress((progress) => ({
-          ...progress,
-          currentIndex,
-          imported,
-          skipped,
-          duplicateSkipped,
-          categoriesCreated,
-          aiProcessed,
-          importedBookmarkIds: [...importedBookmarkIds],
-          aiError: firstAiError || undefined,
-          failures: getFailures(),
-        }));
+        await importTaskStorage.updateHtmlProgress((progress) => ({ ...progress, ...getCounts() }));
       } catch (error) {
         console.warn(
           "[ImportExport] Failed to persist import progress:",
@@ -932,194 +869,23 @@ export function ImportExportPage() {
       }
     };
 
-    // 使用较大的批次进行批量写入，避免并发 createBookmark 导致写覆盖丢数据
-    const BATCH_SIZE = options.enableAIAnalysis ? MAX_IMPORT_CONCURRENCY : 200;
-
     let batchIndex = 0;
-    for (
-      let batchStart = currentIndex;
-      batchStart < task.payload.bookmarksToImport.length;
-      batchStart += BATCH_SIZE
-    ) {
-      // 每批次开始前检查取消信号
-      if (cancelledRef.current) {
-        break;
-      }
+    const importBatch = async (preprocessed: PreparedBookmark[]) => {
       batchIndex++;
       const batchLoopStart = performance.now();
-      const batch = task.payload.bookmarksToImport.slice(
-        batchStart,
-        batchStart + BATCH_SIZE,
-      ).map((bookmark) => ({
-        ...bookmark,
-        title: getImportedBookmarkTitle(bookmark.url, bookmark.title),
-      }));
-      const tagsSnapshot = [...existingTags];
-      const batchNormalizedUrls = new Set(existingNormalizedUrls);
 
-      // 第一步：预处理每条书签
-      type PreprocessedBookmark = {
-        bm: BookmarkToImport;
-        status: "ready" | "duplicate" | "invalid";
-        description: string;
-        categoryId: string | null;
-        tags: string[];
-        aiProcessed: number;
-        newCategories: LocalCategory[];
-        error?: unknown;
-        aiFailed?: boolean;
-        failure?: ImportFailure;
-      };
-
-      // AI 模式下串行预处理：每处理一条书签后立即将新分类合并回 allCategories，
-      // 确保下一条书签的 AI 分析能感知到已创建的分类，避免并发竞态导致重复
-      // 创建失败后 categoryId=null 的问题。
-      let preprocessed: PreprocessedBookmark[];
-      const preprocessStart = performance.now();
-      if (options.enableAIAnalysis && !options.preserveFolders) {
-        preprocessed = [];
-        for (const bm of batch) {
-          if (cancelledRef.current) break;
-          const failure = getBookmarkImportFailure(bm);
-          if (failure) {
-            preprocessed.push({
-              bm, status: "invalid", description: "", categoryId: null,
-              tags: [], aiProcessed: 0, newCategories: [], failure,
-            });
-            continue;
-          }
-          // 用 normalized URL 去重
-          const normalizedUrl = bookmarkStorage.normalizeUrlPublic(bm.url);
-          if (batchNormalizedUrls.has(normalizedUrl)) {
-            preprocessed.push({
-              bm,
-              status: "duplicate",
-              description: "",
-              categoryId: null,
-              tags: [],
-              aiProcessed: 0,
-              newCategories: [],
-            });
-            continue;
-          }
-          batchNormalizedUrls.add(normalizedUrl);
-
-          if (!canAnalyzeImportedBookmark(bm.url)) {
-            preprocessed.push({
-              bm, status: "ready", description: "", categoryId: bm.parentCategoryId,
-              tags: [], aiProcessed: 0, newCategories: [],
-            });
-            continue;
-          }
-
-          let description = "";
-          let categoryId: string | null = bm.parentCategoryId;
-          let tags: string[] = [];
-          let aiProcessedCount = 0;
-          let newCategories: LocalCategory[] = [];
-          let aiError: unknown;
-          let aiFailed = false;
-
-          try {
-            // 传入当前最新的 allCategories，确保能感知到本批次已创建的分类
-            const aiResult = await analyzeBookmarkWithAI(
-              bm.url,
-              bm.title,
-              allCategories,
-              tagsSnapshot,
-              options.fetchPageContent,
-              abortController.signal,
-            );
-            description = aiResult.description;
-            categoryId = aiResult.categoryId;
-            tags = aiResult.tags;
-            newCategories = aiResult.newCategories;
-            aiProcessedCount = 1;
-
-            // 立即将新分类合并，供后续书签的 AI 分析使用
-            if (newCategories.length > 0) {
-              const knownIds = new Set(allCategories.map((c) => c.id));
-              for (const cat of newCategories) {
-                if (!knownIds.has(cat.id)) {
-                  allCategories = [...allCategories, cat];
-                }
-              }
-            }
-          } catch (err) {
-            if (cancelledRef.current) break;
-            aiError = err;
-            aiFailed = true;
-            // AI 分析失败记录一次错误原因，但不阻断导入
-            if (!firstAiError) {
-              firstAiError = err instanceof Error ? err.message : String(err);
-            }
-          }
-
-          preprocessed.push({
-            bm,
-            status: "ready",
-            description,
-            categoryId,
-            tags,
-            aiProcessed: aiProcessedCount,
-            newCategories,
-            error: aiError,
-            aiFailed,
-          });
-        }
-      } else {
-        preprocessed = batch.map((bm) => {
-          const failure = getBookmarkImportFailure(bm);
-          if (failure) return {
-            bm, status: "invalid" as const, description: "", categoryId: null,
-            tags: [], aiProcessed: 0, newCategories: [], failure,
-          };
-          const normalizedUrl = bookmarkStorage.normalizeUrlPublic(bm.url);
-          if (batchNormalizedUrls.has(normalizedUrl)) {
-            return {
-              bm,
-              status: "duplicate" as const,
-              description: "",
-              categoryId: null,
-              tags: [],
-              aiProcessed: 0,
-              newCategories: [],
-            };
-          }
-          batchNormalizedUrls.add(normalizedUrl);
-          return {
-            bm,
-            status: "ready" as const,
-            description: "",
-            categoryId: bm.parentCategoryId,
-            tags: [],
-            aiProcessed: 0,
-            newCategories: [],
-          };
-        });
-      }
-      const preprocessTime = performance.now() - preprocessStart;
-      const readyCount = preprocessed.filter(
-        (p) => p.status === "ready",
-      ).length;
-      const dupCount = preprocessed.filter(
-        (p) => p.status === "duplicate",
-      ).length;
-      console.log(
-        `[ImportExport][Perf] Batch#${batchIndex} preprocess: ${preprocessTime.toFixed(1)}ms, ready=${readyCount}, duplicate=${dupCount}`,
-      );
-
-      // 第二步：收集需要写入的书签，一次性批量创建
+      // 收集需要写入的书签，一次性批量创建
       const invalidFailures = preprocessed.flatMap((p) => p.failure ? [p.failure] : []);
       recordFailures(invalidFailures);
       skipped += invalidFailures.length;
       const readyItems = preprocessed.filter((p) => p.status === "ready");
       const bookmarkInputs = readyItems.map((p) => {
-        const hostname = canAnalyzeImportedBookmark(p.bm.url) ? safeGetHostname(p.bm.url) : "";
+        const { url, title } = p.bookmark;
+        const hostname = canAnalyzeImportedBookmark(url) ? safeGetHostname(url) : "";
         const favicon = hostname ? getFavicon(hostname) : "";
         return {
-          url: p.bm.url,
-          title: p.bm.title,
+          url,
+          title,
           description: p.description,
           categoryId: p.categoryId,
           tags: p.tags,
@@ -1135,13 +901,8 @@ export function ImportExportPage() {
         `[ImportExport][Perf] Batch#${batchIndex} createBookmarks: ${(performance.now() - tWrite).toFixed(1)}ms, input=${bookmarkInputs.length}, created=${created.length}`,
       );
 
-      // 第三步：统计结果
-      const knownCategoryIds = new Set(allCategories.map((c) => c.id));
-      const knownTags = new Set(existingTags);
-
-      // 将已创建的 URL 加入去重集合（使用 normalized URL）
+      // 统计结果
       for (const bm of created) {
-        existingNormalizedUrls.add(bookmarkStorage.normalizeUrlPublic(bm.url));
         // This list is only used to queue page embeddings after HTML/browser imports.
         if (canAnalyzeImportedBookmark(bm.url)) importedBookmarkIds.push(bm.id);
       }
@@ -1151,34 +912,22 @@ export function ImportExportPage() {
       const createdUrls = new Set(created.map((bookmark) => bookmarkStorage.normalizeUrlPublic(bookmark.url)));
 
       for (const p of preprocessed) {
-        if (p.aiFailed && createdUrls.has(bookmarkStorage.normalizeUrlPublic(p.bm.url))) {
-          recordFailures([{
-            title: p.bm.title, url: p.bm.url, stage: "ai", code: "aiFailed",
-            message: getImportErrorMessage(p.error),
-          }]);
-        }
-        aiProcessed += p.aiProcessed;
-
-        if (p.status === "duplicate") {
-          duplicateSkipped++;
-        }
-
-        for (const category of p.newCategories) {
-          if (!knownCategoryIds.has(category.id)) {
-            knownCategoryIds.add(category.id);
-            allCategories = [...allCategories, category];
-            categoriesCreated++;
+        // AI 分析失败记录原因，但不阻断导入
+        if (p.aiError) {
+          firstAiError ??= p.aiError.message;
+          if (createdUrls.has(bookmarkStorage.normalizeUrlPublic(p.bookmark.url))) {
+            recordFailures([{
+              title: p.bookmark.title, url: p.bookmark.url, stage: "ai", code: "aiFailed",
+              message: getImportErrorMessage(p.aiError),
+            }]);
           }
         }
-
-        for (const tag of p.tags) {
-          knownTags.add(tag);
-        }
+        if (p.analyzed) aiProcessed++;
+        if (p.status === "duplicate") duplicateSkipped++;
+        categoriesCreated += p.newCategories.length;
       }
 
-      existingTags = Array.from(knownTags);
-      currentIndex = batchStart + preprocessed.length;
-      setImportProgress({ current: currentIndex, total });
+      currentIndex += preprocessed.length;
 
       const tPersist = performance.now();
       await persistProgress();
@@ -1188,46 +937,43 @@ export function ImportExportPage() {
       console.log(
         `[ImportExport][Perf] Batch#${batchIndex} total: ${(performance.now() - batchLoopStart).toFixed(1)}ms`,
       );
+    };
+
+    const abortController = new AbortController();
+    const unwatch = importTaskStorage.watchHtmlProgress((progress) => {
+      if (progress?.status === "cancelled") abortController.abort();
+    });
+    try {
+      // 预加载已有 normalized URL 集合，避免每条书签都调用 getBookmarkByUrl 读取全量数据
+      const tInit = performance.now();
+      const existingUrls = await bookmarkStorage.getExistingUrls();
+      console.log(
+        `[ImportExport][Perf] getExistingUrls: ${(performance.now() - tInit).toFixed(1)}ms, count=${existingUrls.size}`,
+      );
+      const batches = prepareImport({
+        rows: task.payload.bookmarksToImport.slice(currentIndex),
+        options,
+        existingUrls,
+        signal: abortController.signal,
+      });
+      for await (const batch of batches) {
+        if (abortController.signal.aborted) break;
+        await importBatch(batch);
+      }
+    } catch (error) {
+      if (!abortController.signal.aborted) throw error;
+    } finally {
+      unwatch();
     }
 
-    setImportProgress(null);
-
     // 任务被取消时，展示已处理的进度并提前返回
-    if (cancelledRef.current) {
+    if (abortController.signal.aborted) {
       await importTaskStorage.clearHtmlTask();
-      setImportResult({
-        success: false,
-        cancelled: true,
-        message: t("settings.importExport.import.importCancelled", {
-          ns: "settings",
-        }),
-        details: buildHTMLImportDetails(
-          {
-            imported,
-            skipped,
-            duplicateSkipped,
-            categoriesCreated,
-            aiProcessed,
-          },
-          options,
-        ),
-      });
+      showImportSummary({ ...task, progress: { ...task.progress, ...getCounts(), status: "cancelled" } });
       return;
     }
 
-    // 批量添加 embedding 任务（在 background 中执行）
-    if (importedBookmarkIds.length > 0) {
-      try {
-        const tEmbed = performance.now();
-        const bgService = getBackgroundService();
-        await bgService.queueBookmarksEmbedding(importedBookmarkIds);
-        console.log(
-          `[ImportExport][Perf] queueBookmarksEmbedding: ${(performance.now() - tEmbed).toFixed(1)}ms, count=${importedBookmarkIds.length}`,
-        );
-      } catch (e) {
-        console.warn("[ImportExport] Failed to queue embeddings:", e);
-      }
-    }
+    queueEmbeddings(importedBookmarkIds);
 
     const tClear = performance.now();
     await importTaskStorage.clearHtmlTask();
@@ -1238,15 +984,7 @@ export function ImportExportPage() {
       `[ImportExport][Perf] === Import task completed === total time: ${(performance.now() - taskStart).toFixed(1)}ms, imported=${imported}, skipped=${skipped}, duplicateSkipped=${duplicateSkipped}`,
     );
 
-    setImportResult({
-      success: true,
-      message: t("settings.importExport.importSuccess", { ns: "settings" }),
-      details: buildHTMLImportDetails(
-        { imported, skipped, duplicateSkipped, categoriesCreated, aiProcessed },
-        options,
-      ),
-      aiError: firstAiError ? { message: firstAiError } : undefined,
-    });
+    showImportSummary({ ...task, progress: { ...task.progress, ...getCounts() } });
   };
 
   // 从 HTML 导入（浏览器书签格式）
@@ -1505,7 +1243,7 @@ export function ImportExportPage() {
             {/* 从文件导入 */}
             <button
               onClick={triggerFileInput}
-              disabled={importing}
+              disabled={isImporting}
               className="p-6 rounded-xl border-2 border-dashed border-border hover:border-primary hover:bg-primary/5 transition-colors text-left group disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="flex items-center gap-3">
@@ -1530,7 +1268,7 @@ export function ImportExportPage() {
             {/* 从浏览器导入 */}
             <button
               onClick={handleBrowserImport}
-              disabled={importing || loadingBrowserBookmarks}
+              disabled={isImporting || loadingBrowserBookmarks}
               className="p-6 rounded-xl border-2 border-dashed border-border hover:border-primary hover:bg-primary/5 transition-colors text-left group disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="flex items-center gap-3">
@@ -1554,7 +1292,7 @@ export function ImportExportPage() {
           </div>
 
           {/* 导入进度 */}
-          {importing && importProgress && (
+          {importProgress && (
             <div className="mt-4 p-4 rounded-lg bg-muted">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-3">
@@ -1593,7 +1331,7 @@ export function ImportExportPage() {
           )}
 
           {/* 仅加载状态（无导入进度时） */}
-          {importing && !importProgress && (
+          {isImporting && !importProgress && (
             <div className="p-4 rounded-lg bg-muted flex items-center justify-center gap-3">
               <Loader2 className="h-5 w-5 text-primary animate-spin" />
               <span className="text-sm text-muted-foreground">

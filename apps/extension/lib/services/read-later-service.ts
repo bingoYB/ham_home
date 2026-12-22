@@ -718,7 +718,7 @@ class ReadLaterService {
   // ============ AI ============
 
   private async analyze(bookmark: LocalBookmark, content?: ExtractedTabContent): Promise<AnalysisResult | null> {
-    if (!(await isAIConfigured())) return null;
+    if (!(await isAIConfigured("save"))) return null;
     if (content?.isPrivate || (await containsPrivateContent(bookmark.url)).isPrivate) return null;
 
     const cached = await aiCacheStorage.getCachedAnalysis(bookmark.url);

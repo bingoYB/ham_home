@@ -129,8 +129,57 @@
       "remoteModels": "官方 /models",
       "recommendedModels": "预设推荐",
       "advanced": "高级设置",
-      "providerConnectionHint": "切换时会分别记住各服务商的 API Key、Base URL 和模型。其他服务商的配置保存在本机，当前配置仍使用浏览器同步。",
+      "providerConnectionHint": "切换时会分别记住各服务商的 API Key、Base URL 和模型。其他服务商的配置保存在本机，当前配置仍使用浏览器同步。要同时使用几个服务商，请点「添加端点」。",
       "providerSaveFailed": "切换服务商失败，请重试。",
+      "endpoints": {
+        "add": "添加端点",
+        "addLimit": "最多添加 {{count}} 个端点",
+        "name": "端点名称",
+        "default": "默认",
+        "keyMissing": "缺少 API Key",
+        "setDefault": "设为默认",
+        "defaultHint": "这是默认端点：没有单独指定模型的功能都使用它。要删除它，请先把其他端点设为默认。",
+        "delete": "删除端点",
+        "deleteTitle": "删除端点「{{name}}」？",
+        "deleteDescription": "这台设备上保存的 API Key 会一起删除，指定使用它的功能会改用默认端点。",
+        "extraModels": "更多模型",
+        "extraModelsHint": "同一个服务里还想用的其他模型。添加后可以分配给不同功能，也可以在助手对话里切换。",
+        "addModel": "添加模型",
+        "removeModel": "移除 {{model}}"
+      },
+      "scenarios": {
+        "title": "各功能使用的模型",
+        "description": "没有单独指定的功能使用默认端点的模型。",
+        "empty": "现在只有一个模型。添加端点或更多模型后，可以在这里为不同功能指定模型，例如批量导入用速度快的小模型。",
+        "followDefault": "跟随默认端点",
+        "notReady": "「{{name}}」在这台设备上还没有 API Key，请先填写，否则这项功能无法使用。",
+        "items": {
+          "assistant": {
+            "label": "助手对话",
+            "hint": "助手默认使用的模型，对话中可以随时切换"
+          },
+          "save": {
+            "label": "保存时分析",
+            "hint": "保存网页和划词剪藏时生成标题、摘要、分类和标签"
+          },
+          "batch": {
+            "label": "批量导入和批量整理",
+            "hint": "一次处理很多书签，建议选速度快、价格低的小模型"
+          },
+          "vision": {
+            "label": "图片剪藏",
+            "hint": "需要选择能读图的模型"
+          },
+          "tabs": {
+            "label": "标签页整理",
+            "hint": "标签页的 AI 整理建议和自动分组"
+          }
+        }
+      },
+      "preferences": {
+        "title": "分析偏好",
+        "description": "对所有端点生效"
+      },
       "smallModelMode": "小模型兼容模式",
       "smallModelModeHint": "整页书签分析时分别生成标题、摘要、分类和标签，以减少格式错误；需要多次请求，速度可能变慢。图片和划词剪藏不受影响。",
       "advancedOptions": "高级参数",

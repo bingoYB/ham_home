@@ -6,6 +6,7 @@ import { useRelativeTime } from "@/hooks/useRelativeTime";
 import { useStorageStats } from "@/hooks/useStorageStats";
 import { useOptionsTab } from "./useOptionsTab";
 import { useAIConfig } from "./useAIConfig";
+import { useAIEndpoints } from "./useAIEndpoints";
 import { useEmbeddingConfig } from "./useEmbeddingConfig";
 import { useSyncConfig } from "./useSyncConfig";
 import { useCustomFilters } from "./useCustomFilters";
@@ -18,7 +19,8 @@ export function useOptionsPage() {
   const { appSettings, syncStatus, storageInfo, updateAppSettings } = useBookmarks();
 
   const { activeTab, handleTabChange } = useOptionsTab();
-  const aiConfigState = useAIConfig();
+  const aiSettings = useAIConfig();
+  const aiEndpoints = useAIEndpoints();
   const embeddingState = useEmbeddingConfig();
   const syncState = useSyncConfig();
   const filtersState = useCustomFilters();
@@ -44,13 +46,13 @@ export function useOptionsPage() {
   };
 
   return {
-    ...aiConfigState,
     ...embeddingState,
     ...syncState,
     ...filtersState,
     ...clearDataState,
     // Override spread values with explicit ones
-    aiConfig: aiConfigState.aiConfig,
+    aiSettings,
+    aiEndpoints,
     syncConfig: syncState.syncConfig,
     t,
     language,

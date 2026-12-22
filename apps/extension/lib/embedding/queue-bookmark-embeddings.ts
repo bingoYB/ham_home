@@ -18,10 +18,10 @@ export async function queueBookmarkEmbeddings(
   await embeddingClient.loadConfig();
   if (!embeddingClient.isEnabled()) return;
 
-  for (const id of bookmarkIds) {
-    const bookmark = await bookmarkStorage.getBookmarkById(id);
-    if (bookmark) await embeddingQueue.addBookmark(bookmark);
-  }
+  // Read once: looking bookmarks up one by one would read the whole library for each of them.
+  const wanted = new Set(bookmarkIds);
+  const bookmarks = await bookmarkStorage.getBookmarks();
+  await embeddingQueue.addBookmarks(bookmarks.filter(({ id }) => wanted.has(id)));
 
   if (embeddingQueue.getStatus().isProcessing) return;
   const started = embeddingQueue.start();

@@ -3,6 +3,9 @@
 **分析文件：** `apps/extension/components/ImportExportPage.tsx`  
 **日期：** 2026-06-23  
 
+> 这份报告记录的是当时的实现。取消功能见 `import-cancel-fix-report.md`；逐条串行调用 AI 的流程已换成 `libraryAnalysisService`，
+> 现在的行为见 `components.md` 的 ImportExportPage 与 Agent Services。
+
 ---
 
 ## 一、整体流程图
