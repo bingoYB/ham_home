@@ -57,7 +57,7 @@ export default defineConfig({
     // 设置扩展的默认语言区域为简体中文
     default_locale: "zh_CN",
     // 扩展的版本号
-    version: "1.4.7",
+    version: "1.4.9",
     // The agent runtime (pi-web-harness) needs AbortSignal.any and module service workers
     ...(browser !== "firefox" && { minimum_chrome_version: "116" }),
 
